@@ -1,6 +1,7 @@
 // Zaythar Office - Agent Browser server (Node 18+, no dependencies).
 // Safe by design: key-protected, SSRF-blocked, rate-limited, social posts need human approval.
-// Integrated with Zaythar AI Engine (Gemini / FastAPI / Claude / OpenAI), Firecrawl Web Crawler, & Firebase Firestore.
+// Integrated with Zaythar AI Engine (Gemini / FastAPI / Claude / OpenAI) and Firecrawl.
+// Firebase cloud memory sync stays disabled until UID-scoped authentication exists.
 import http from 'node:http';
 import dns from 'node:dns/promises';
 import net from 'node:net';
