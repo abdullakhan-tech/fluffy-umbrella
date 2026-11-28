@@ -3,7 +3,13 @@
 from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Dict, List, Optional
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+
+class StrictInputModel(BaseModel):
+    """Reject unknown request fields so clients cannot smuggle owner or policy data."""
+
+    model_config = ConfigDict(extra="forbid")
 
 
 class ChatRole(str, Enum):
@@ -29,7 +35,7 @@ class PersonaInfo(BaseModel):
     traits: List[str] = Field(default_factory=list, description="Core behavioral traits")
 
 
-class ChatMessage(BaseModel):
+class ChatMessage(StrictInputModel):
     role: ChatRole = Field(..., description="Role of the sender")
     content: str = Field(..., min_length=1, max_length=4000, description="Message text")
     timestamp: datetime = Field(
@@ -38,15 +44,23 @@ class ChatMessage(BaseModel):
     )
 
 
-class ChatRequest(BaseModel):
+class ChatRequest(StrictInputModel):
     messages: List[ChatMessage] = Field(..., min_length=1, max_length=50, description="Conversation history")
     provider: Optional[str] = Field(default="auto", description="Preferred AI provider")
-    model: Optional[str] = Field(default=None, max_length=60, description="Specific model override")
+    model: Optional[str] = Field(default=None, max_length=60, pattern=r"^[A-Za-z0-9._:-]+$", description="Specific model override")
     temperature: float = Field(default=0.7, ge=0.0, le=2.0, description="Sampling temperature")
     max_tokens: int = Field(default=1024, ge=1, le=4096, description="Maximum tokens")
-    session_id: Optional[str] = Field(default=None, max_length=100, description="Optional session identifier for history")
+    session_id: Optional[str] = Field(default=None, max_length=100, pattern=r"^[A-Za-z0-9_-]+$", description="Optional session identifier for history")
     persona: Optional[str] = Field(default="jarvis", max_length=50, description="Persona to adopt (jarvis, friday, zaythar)")
     honorific: Optional[str] = Field(default="Sir", max_length=50, description="User honorific for Jarvis/Friday")
+
+    @field_validator("messages")
+    @classmethod
+    def reject_client_system_messages(cls, messages: List[ChatMessage]) -> List[ChatMessage]:
+        if any(message.role == ChatRole.SYSTEM for message in messages):
+            raise ValueError("System messages are reserved for server policy.")
+        return messages
+
 
 
 class ChatResponse(BaseModel):
@@ -69,7 +83,7 @@ class ToolType(str, Enum):
     GENERAL = "general"
 
 
-class AgentTaskRequest(BaseModel):
+class AgentTaskRequest(StrictInputModel):
     task: str = Field(..., min_length=1, max_length=2000, description="Task instruction for the AI agent")
     context: Optional[str] = Field(default="", max_length=20000, description="Optional supporting context; source snippets are analyzed as data and never executed")
     tool_hint: Optional[ToolType] = Field(default=None, description="Explicit tool hint if known")
@@ -91,7 +105,7 @@ class SessionSummary(BaseModel):
     last_active: datetime = Field(..., description="Last message timestamp")
 
 
-class SessionChatRequest(BaseModel):
+class SessionChatRequest(StrictInputModel):
     message: str = Field(..., min_length=1, max_length=4000, description="User prompt message")
     provider: Optional[str] = Field(default="auto", description="Preferred AI provider")
     model: Optional[str] = Field(default=None, max_length=60, description="Specific model override")
@@ -143,7 +157,7 @@ class SecurityFinding(BaseModel):
     matched_text: Optional[str] = Field(default=None, description="Masked or truncated detected text")
 
 
-class SecurityScanRequest(BaseModel):
+class SecurityScanRequest(StrictInputModel):
     text: str = Field(..., min_length=1, max_length=10000, description="Text to scan for secrets and injections")
     redact: bool = Field(default=True, description="Whether to return redacted safe text")
 
