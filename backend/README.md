@@ -1,138 +1,92 @@
-# Zaythar AI — Python Companion Backend (with OpenJarvis Core Engine)
+# Zaythar AI — Python Companion Backend
 
-This directory contains the Python AI companion service for **Zaythar AI** (`fluffy-umbrella`), enhanced with core architectural capabilities adapted from **OpenJarvis** (cleanly integrated for high-performance and lightweight deployment).
+FastAPI companion service for the Zaythar AI Android app. The API verifies Firebase Authentication ID tokens and Firebase App Check tokens before allowing chat, agent, or session operations. AI provider credentials remain server-side.
 
-It provides a secure, server-side AI execution boundary, keeping provider API credentials off mobile devices and exposing authenticated REST endpoints for the Android client.
+## Security boundary
 
-## Core Features & OpenJarvis Innovations
+- `/health`, `/`, and `/api/v1/status` are public health endpoints.
+- Chat, streaming, agent-task, and session endpoints require `Authorization: Bearer <Firebase ID token>`.
+- Protected routes also require `X-Firebase-AppCheck: <App Check token>` by default. Set `APP_CHECK_ALLOWED_APP_IDS` to a comma-separated allowlist of exact Firebase App IDs to reject valid tokens minted for other registered apps in the same project.
+- The backend verifies ID tokens with Firebase Admin SDK, checks revocation, and derives the owner UID from verified claims. A request body or session ID cannot choose the owner.
+- Session keys are `(verified UID, session ID)`; the same caller-chosen session ID is isolated between accounts. Session IDs are identifiers, never credentials.
+- Request bodies are capped at 256 KiB by default, including chunked requests. Strict Pydantic models reject unknown fields, client-supplied system messages, malformed IDs, oversized strings, and unknown tool names.
+- Authenticated API requests are limited per UID and per observed client IP. The current limiter is process-local and is only defense in depth; it is not a distributed quota for multi-worker or multi-instance deployments.
+- Generic error responses and logs omit exception messages and tracebacks because upstream provider URLs may contain credentials.
+- CORS defaults to no allowed browser origins. Configure exact origins only when a browser client is deployed.
+- The Orb animation hint is static and does not disclose process-wide session counts.
 
-- **AI Personas (OpenJarvis)**:
-  - **JARVIS**: Crisp, loyal, dry-witted AI chief of staff. Factual, concise, addressing the user respectfully as "Sir".
-  - **FRIDAY**: Warm, tactical, supportive, and direct operational companion addressing the user as "Boss".
-  - **Zaythar Core**: Balanced, analytical AI companion focused on engineering and problem solving.
-  - Endpoints: `GET /api/v1/personas`, `GET /api/v1/personas/{id}`.
-- **Durable Memory & Fact Extraction (OpenJarvis)**:
-  - Persistent, bounded fact store (`backend/data/facts.json`) retaining key user preferences, identity, goals, and technical context across conversations.
-  - Automatic background fact extraction from conversational dialogue turns.
-  - Endpoints: `GET /api/v1/memory/facts`, `POST /api/v1/memory/facts`, `DELETE /api/v1/memory/facts/{id}`.
-- **Security Guardrails (OpenJarvis)**:
-  - **Secret Scanner**: Real-time detection and automatic redaction of sensitive credentials (OpenAI/Anthropic keys, AWS, GitHub tokens, Slack, Stripe, database URIs).
-  - **Prompt Injection Defense**: Detection of prompt overrides, identity spoofing, and code/shell injection patterns.
-  - Endpoint: `POST /api/v1/security/scan`.
-- **Live web research**: Android agents can request current web results through the Firebase callable Firecrawl function; the API key stays in Firebase Secret Manager. See [Firecrawl + Firebase setup](../docs/FIRECRAWL_SETUP.md).
-- **Advanced Agent Tools**:
-  - `think`: OpenJarvis-inspired reasoning scratchpad for multi-step logical deduction.
-  - `daily_briefing`: Morning digest with timestamp, system telemetry, memory review, and priority items.
-  - `deep_research`: Structured research planner breaking complex topics into hypotheses, investigation angles, and validation gates.
-  - `calculator`: Deterministic AST-based math evaluation.
-  - `code_inspect`: Safe AST syntax inspection and balance verification.
-  - `summarize`: Keyword extraction and text summarization.
-  - Endpoint: `POST /api/v1/agent/task`.
-- **Real-Time Streaming**:
-  - Server-Sent Events (SSE) `/api/v1/chat/stream` for real-time word-by-word streaming to Android.
-- **Orb Animation Telemetry**:
-  - `/api/v1/orb/animation-state` provides visual state, pulse rate, and glow color hints for the Jetpack Compose glowing Orb canvas.
-- **Local Fallback Engine**:
-  - If no external provider keys are configured, the service operates gracefully via a safe local engine without crashing (Rule 1).
-- **Automated Test Suite**:
-  - Complete `pytest` suite with 20 passing unit and integration tests.
+## Prerequisites
 
-## Architecture
+- Python 3.10+
+- A Firebase project with Authentication and App Check configured
+- Firebase Admin Application Default Credentials with permission to verify Firebase tokens
 
-```
-fluffy-umbrella/
-├── app/                  # Native Android Application (Kotlin + Jetpack Compose)
-└── backend/              # Python Companion Backend (FastAPI + OpenJarvis)
-    ├── app/
-    │   ├── config.py     # Environment settings & CORS configuration
-    │   ├── main.py       # FastAPI application and route definitions
-    │   ├── models.py     # Pydantic request/response schemas
-    │   └── services/
-    │       ├── ai_service.py       # AI provider orchestrator & streaming
-    │       ├── agent_tools.py      # Think, briefing, research, math, code, summary
-    │       ├── memory_service.py   # Durable fact store & heuristic extractor
-    │       ├── persona_service.py  # Jarvis, Friday & Zaythar system prompts
-    │       ├── security_service.py # Secret & prompt injection scanner
-    │       └── session_service.py  # Bounded in-memory session manager
-    ├── tests/
-    │   └── test_api.py   # Automated pytest suite (20 unit tests)
-    ├── Dockerfile
-    ├── requirements.txt
-    └── .env.example
-```
-
-## Provider resilience
-
-The backend uses a 30-second HTTP timeout and a bounded retry policy for OpenAI, Gemini, and Ollama requests. By default, a provider request gets at most **2 total attempts** (the initial request plus one retry). Retries are limited to connection/pool-acquisition errors that occur before a request is sent and HTTP 408, 425, 429, 500, 502, 503, and 504 responses; authentication and other non-transient 4xx errors are returned immediately. Numeric `Retry-After` seconds are respected but clamped to the configured maximum. Read/write timeouts after sending a request are not retried, avoiding an automatic duplicate generation and possible duplicate provider charge. A failed provider can still fall through to the existing hybrid provider chain or local fallback.
-
-Configure with `PROVIDER_MAX_ATTEMPTS` (1–3), `PROVIDER_RETRY_BASE_SECONDS`, and `PROVIDER_RETRY_MAX_SECONDS`. Defaults are 2 attempts, 0.25 seconds base backoff, and a 2-second maximum delay. Set attempts to 1 to disable retries. Retry limits are per provider request; they are not a global request budget or a token/cost cap.
-
-## Quick Start
-
-### 1. Setup & Installation
+## Install
 
 ```bash
 cd backend
-python3 -m venv .venv
-source .venv/bin/activate
+python -m venv .venv
+source .venv/bin/activate  # Windows: .venv\\Scripts\\activate
 pip install -r requirements.txt
-```
-
-### 2. Configuration
-
-Copy the example environment file:
-
-```bash
 cp .env.example .env
 ```
 
-Configure optional server-side provider keys in `.env`:
-```env
-PORT=8000
-HOST=0.0.0.0
-ENVIRONMENT=development
-OPENAI_API_KEY=your_key_here
-GEMINI_API_KEY=your_key_here
-OLLAMA_BASE_URL=http://localhost:11434
-```
+Set `FIREBASE_PROJECT_ID` in `.env`. Supply Firebase Admin credentials outside the repository:
 
-### 3. Running the Server
+- On Google Cloud, prefer the runtime's attached workload identity / Application Default Credentials.
+- For local development, use `gcloud auth application-default login`, or export `GOOGLE_APPLICATION_CREDENTIALS` to a service-account JSON file stored outside this repository.
+- Never commit a service-account file or its contents.
+
+Register the Android app with Firebase App Check. Use a debug token only in a local debug build and register that token in Firebase Console. Production builds must use the configured production attestation provider. Do not disable App Check on a public deployment.
+
+For local-only tests against a loopback server, `APP_CHECK_REQUIRED=false` may be used only when the server is not exposed to a network. Authentication remains required. Restore `APP_CHECK_REQUIRED=true` before any shared or public deployment.
+
+## Run locally
 
 ```bash
-uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-The interactive API documentation is available at `http://localhost:8000/docs`.
+The Android client obtains a Firebase ID token and App Check token from the installed Firebase SDK and sends both on protected companion API calls. A signed-in Firebase user is required. Release builds accept only HTTPS backend URLs; HTTP is restricted to loopback addresses in debug builds.
 
-### 4. Running Tests
+## API
+
+| Method | Endpoint | Access |
+|---|---|---|
+| GET | `/health` | Public health |
+| GET | `/api/v1/status` | Public health |
+| POST | `/api/v1/chat` | Firebase Auth + App Check |
+| POST | `/api/v1/chat/stream` | Firebase Auth + App Check |
+| GET | `/api/v1/sessions` | Firebase Auth + App Check |
+| GET | `/api/v1/sessions/{id}` | Firebase Auth + App Check; owner scoped |
+| DELETE | `/api/v1/sessions/{id}` | Firebase Auth + App Check; owner scoped |
+| POST | `/api/v1/sessions/{id}/chat` | Firebase Auth + App Check; owner scoped |
+| POST | `/api/v1/agent/task` | Firebase Auth + App Check; deterministic allow-list |\n| POST | `/api/v1/security/scan` | Firebase Auth + App Check |\n| GET | `/api/v1/personas` | Public persona metadata |\n| GET | `/api/v1/models` | Public provider availability metadata |
+| GET | `/api/v1/orb/animation-state` | Public static UI hint |
+
+Example protected request headers:
+
+```http
+Authorization: Bearer <Firebase ID token>
+X-Firebase-AppCheck: <Firebase App Check token>
+Content-Type: application/json
+```
+
+## Tests
 
 ```bash
 PYTHONPATH=. pytest -v
 ```
 
-## API Endpoints
+Tests stub token verification with synthetic identities; they do not require real Firebase credentials. Firestore Rules emulator tests live at the repository root and separately verify memory/knowledge document ownership and CRUD.
 
-| Method | Endpoint | Description |
-|---|---|---|
-| `GET` | `/health` | Service health status check |
-| `GET` | `/api/v1/status` | API version and runtime status |
-| `GET` | `/api/v1/personas` | List available personas (Jarvis, Friday, Zaythar) |
-| `GET` | `/api/v1/personas/{id}` | Retrieve details for a specific persona |
-| `GET` | `/api/v1/memory/facts` | List remembered durable user facts |
-| `POST` | `/api/v1/memory/facts` | Manually record a context fact |
-| `DELETE` | `/api/v1/memory/facts/{id}` | Delete a specific remembered fact |
-| `DELETE` | `/api/v1/memory/facts` | Clear all remembered memory facts |
-| `POST` | `/api/v1/security/scan` | Scan text for secrets & prompt injection |
-| `POST` | `/api/v1/chat` | Chat completion with persona, memory, & guardrails |
-| `POST` | `/api/v1/chat/stream` | Real-time Server-Sent Events (SSE) token stream |
-| `GET` | `/api/v1/sessions` | List active conversation sessions |
-| `GET` | `/api/v1/sessions/{id}` | Retrieve history for a session |
-| `DELETE` | `/api/v1/sessions/{id}` | Clear conversation history for a session |
-| `POST` | `/api/v1/sessions/{id}/chat` | Session-aware chat with persona & memory |
-| `GET` | `/api/v1/orb/animation-state` | Visual animation hints for Android Compose Orb UI |
-| `POST` | `/api/v1/agent/task` | Agent task execution (think, briefing, research, math, code, summarize) |
+## Important production limitations
 
+- Session history is in process memory and is lost on restart; it is not a durable cloud memory store.
+- The rate limiter is per process. Before scaling to multiple workers or instances, replace it with a shared atomic store such as Redis or a Firestore transaction-based quota.
+- Production deployment, App Check enforcement, service identity, TLS termination, and deployed Firestore rules must be independently verified. A passing CI run does not prove production configuration.
+- Global `/api/v1/memory/facts` endpoints are intentionally disabled because the current fact store is not UID-scoped. Shared memory injection and background memory extraction are also disabled until a per-user store is implemented. This backend does not expose a durable Firestore memory CRUD API.
 
-## Static codebase analysis agent
+## Container
 
-The `/api/v1/agent/task` endpoint supports `tool_hint: "codebase_analyze"`. Supply a Python, Kotlin, or Gradle source snippet in `context` (maximum 20,000 characters). The analyzer inventories Python imports and syntax or Kotlin/Gradle imports and declared dependencies. It never executes source or reads repository paths. See [CODEBASE_ANALYSIS_AGENT.md](../docs/CODEBASE_ANALYSIS_AGENT.md) for request examples and limitations.
+The Docker image listens on `0.0.0.0` inside the container. Publish it only behind a trusted HTTPS reverse proxy or private service network, and provide Application Default Credentials through workload identity rather than copying credentials into the image.

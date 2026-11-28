@@ -1,5 +1,6 @@
 package com.example.data.remote
 
+import com.example.BuildConfig
 import com.example.domain.ProviderRoute
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -95,6 +96,18 @@ class CompanionBackendClientTest {
         assertEquals("auto", provider)
         assertEquals(15.4, timeMs, 0.001)
         assertEquals("nexus-7", session)
+    }
+
+    @Test
+    fun companionBackendUrl_requiresHttpsExceptDebugLoopback() {
+        val client = CompanionBackendClient()
+        assertEquals("https://api.example.com", client.normalizeUrl("https://api.example.com/"))
+        if (BuildConfig.DEBUG) {
+            assertEquals("http://127.0.0.1:8000", client.normalizeUrl("http://127.0.0.1:8000/"))
+            assertEquals("http://10.0.2.2:8000", client.normalizeUrl("http://10.0.2.2:8000/"))
+        }
+        assertTrue(runCatching { client.normalizeUrl("http://api.example.com") }.isFailure)
+        assertTrue(runCatching { client.normalizeUrl("http://user:password@127.0.0.1:8000") }.isFailure)
     }
 
     @Test

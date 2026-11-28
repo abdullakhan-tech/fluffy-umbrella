@@ -25,7 +25,6 @@ from app.services.agent_tools import (
     execute_think_tool,
 )
 from app.services.codebase_analysis import analyze_source
-from app.services.memory_service import memory_service
 from app.services.persona_service import persona_service
 from app.services.security_service import security_scanner
 from app.services.session_service import session_manager
@@ -95,11 +94,12 @@ class AIService:
         """Injects persona prompt and relevant remembered facts into the system message."""
         has_system = any(m.role == ChatRole.SYSTEM for m in messages)
         if not has_system:
-            remembered_facts = await memory_service.get_relevant_facts(user_query)
+            # Shared memory is intentionally not injected into authenticated sessions.
+            # Re-enable only after the memory store is UID-scoped.
             system_prompt = persona_service.build_system_prompt(
                 persona_type=persona,
                 honorific=honorific,
-                remembered_facts=remembered_facts,
+                remembered_facts=[],
             )
             return [ChatMessage(role=ChatRole.SYSTEM, content=system_prompt)] + list(messages)
         return list(messages)
@@ -112,6 +112,7 @@ class AIService:
         temperature: float = 0.7,
         max_tokens: int = 1024,
         session_id: Optional[str] = None,
+        owner_id: Optional[str] = None,
         persona: Optional[str] = "jarvis",
         honorific: Optional[str] = "Sir",
     ) -> ChatResponse:
@@ -200,22 +201,16 @@ class AIService:
 
         # 7. Update Session History & Trigger Memory Learning in Background
         if session_id:
+            if not owner_id:
+                raise ValueError("Verified session owner is required.")
+            await session_manager.get_or_create_session(owner_id, session_id)
             response.session_id = session_id
             await session_manager.add_message(
-                session_id, ChatMessage(role=ChatRole.USER, content=sanitized_user_msg)
+                owner_id, session_id, ChatMessage(role=ChatRole.USER, content=sanitized_user_msg)
             )
             await session_manager.add_message(
-                session_id, ChatMessage(role=ChatRole.ASSISTANT, content=response.reply)
+                owner_id, session_id, ChatMessage(role=ChatRole.ASSISTANT, content=response.reply)
             )
-
-        # Extract and remember facts from conversation
-        asyncio.create_task(
-            memory_service.process_turn_and_remember(
-                user_msg=sanitized_user_msg,
-                assistant_msg=response.reply,
-                session_id=session_id,
-            )
-        )
 
         return response
 
@@ -280,6 +275,8 @@ class AIService:
         model_override: Optional[str] = None,
         temperature: float = 0.7,
         max_tokens: int = 1024,
+        session_id: Optional[str] = None,
+        owner_id: Optional[str] = None,
         persona: Optional[str] = "jarvis",
         honorific: Optional[str] = "Sir",
     ) -> AsyncGenerator[str, None]:
@@ -290,6 +287,8 @@ class AIService:
             model_override=model_override,
             temperature=temperature,
             max_tokens=max_tokens,
+            session_id=session_id,
+            owner_id=owner_id,
             persona=persona,
             honorific=honorific,
         )
