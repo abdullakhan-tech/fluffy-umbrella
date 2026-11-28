@@ -10,7 +10,7 @@ import * as gh from './lib/github.js';
 import { llmReady } from './lib/llm.js';
 import { agentStore } from './lib/store.js';
 import { firecrawlReady, firecrawlSearch, firecrawlScrape, firecrawlCrawl } from './lib/firecrawl.js';
-import { firebaseReady, syncAgentToFirebase } from './lib/firebase.js';
+import { firebaseReady } from './lib/firebase.js';
 import { ROSTER, runJob, chat } from './agents.js';
 
 const { PORT = 8787, OFFICE_KEY, ALLOW_ORIGIN = '*' } = process.env;
@@ -164,12 +164,7 @@ http.createServer(async (req, res) => {
     }
 
     if (u.pathname === '/api/firebase/sync') {
-      const synced = {};
-      for (const k of AGENTS) {
-        const S = agentStore(k);
-        synced[k] = await syncAgentToFirebase(k, S.memory(), S.db());
-      }
-      return send(200, { ok: true, synced, firebase_ready: firebaseReady() });
+      return send(503, { error: 'Firebase memory sync is disabled until the Office API verifies Firebase users and stores memory under per-user UID paths.' });
     }
 
     if (u.pathname === '/api/social/queue' && req.method === 'GET') return send(200, { items: queue.slice(-30) });
