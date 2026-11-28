@@ -101,7 +101,7 @@ def test_chat_completion_requires_auth_and_uses_local_fallback(client):
     data = response.json()
     assert data["status"] == "success"
     assert data["provider_used"] == "local_engine"
-    assert "Zaythar Local Engine" in data["reply"]
+    assert "At your service" in data["reply"]
 
 
 def test_chat_request_validation_rejects_empty_history(client):
