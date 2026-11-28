@@ -34,7 +34,6 @@ import androidx.compose.ui.unit.dp
 import com.example.data.local.ZaytharPreferences
 import com.example.domain.ProviderRoute
 import com.example.domain.SupportedLanguage
-import com.example.ui.components.CyberActionButton
 import com.example.ui.components.CyberCard
 import com.example.ui.components.CyberCardHeader
 import com.example.ui.components.CyberSecondaryButton
@@ -78,10 +77,10 @@ fun SettingsScreen(
                 titlePrefix = "Settings",
                 titleAccent = "Center",
                 trailing = {
-                    CyberActionButton(
-                        text = "SAVE",
-                        onClick = { onToast("Preferences saved on this device.") },
-                        testTag = "save_settings_button"
+                    Text(
+                        text = "AUTO-SAVED",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = cyber.accentSoft
                     )
                 }
             )
