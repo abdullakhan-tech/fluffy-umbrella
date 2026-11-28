@@ -1,0 +1,30 @@
+name: Zaythar Office Node Tests
+
+on:
+  pull_request:
+    paths:
+      - "zaythar-office/server/**"
+      - ".github/workflows/zaythar-office-tests.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "zaythar-office/server/**"
+      - ".github/workflows/zaythar-office-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  node-tests:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: zaythar-office/server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run Office regression tests
+        run: npm test
