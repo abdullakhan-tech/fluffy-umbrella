@@ -1,5 +1,5 @@
-// Har agent ka apna folder: data/<agent>/memory.json (yaaddasht) aur db.json (apna database).
-// Optional cloud sync: Firebase Firestore par automatic async sync jab credentials hon.
+// Har agent ka apna local folder: data/<agent>/memory.json aur db.json.
+// Firebase cloud sync is disabled until verified UID-scoped Office authentication exists.
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { syncAgentToFirebase } from './firebase.js';
