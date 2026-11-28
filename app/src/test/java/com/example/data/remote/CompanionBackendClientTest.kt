@@ -145,4 +145,21 @@ class CompanionBackendClientTest {
         assertEquals("jarvis", payload.getString("persona"))
         assertEquals("Sir", payload.getString("honorific"))
     }
+
+    @Test
+    fun companionMemoryDataModel_storesOwnerScopedMemoryValues() {
+        val memory = CompanionMemory(
+            memoryId = "0123456789abcdef0123456789abcdef",
+            content = "User prefers concise voice replies.",
+            tags = listOf("voice", "preferences"),
+            createdAt = "2026-11-28T12:00:00Z",
+            updatedAt = "2026-11-28T12:00:00Z"
+        )
+        assertEquals("0123456789abcdef0123456789abcdef", memory.memoryId)
+        assertEquals("User prefers concise voice replies.", memory.content)
+        assertEquals(listOf("voice", "preferences"), memory.tags)
+        assertNotNull(memory.createdAt)
+        assertNotNull(memory.updatedAt)
+    }
+
 }
