@@ -1,202 +1,158 @@
-"""OpenJarvis-inspired Long-Term Memory and Durable Fact Extractor service."""
+"""Durable, owner-scoped long-term memory for Zaythar AI.
 
-from __future__ import annotations
-
+SQLite is used as a single-instance persistence adapter. For multi-instance
+production deployments, replace this adapter with a shared transactional store.
+"""
 import asyncio
-from datetime import datetime, timezone
+from contextlib import contextmanager
 import json
-import logging
-from pathlib import Path
 import re
-from typing import Dict, List, Optional
+import sqlite3
 import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Iterator
 
-from app.models import FactRecord
-
-logger = logging.getLogger(__name__)
-
-
-class FactStore:
-    """Thread-safe persistent store for durable user facts."""
-
-    MAX_FACTS = 500
-
-    def __init__(self, storage_path: Optional[str] = None):
-        if storage_path:
-            self.storage_path = Path(storage_path)
-        else:
-            base_dir = Path(__file__).resolve().parent.parent.parent
-            self.storage_path = base_dir / "data" / "facts.json"
-
-        self._facts: Dict[str, FactRecord] = {}
-        self._lock = asyncio.Lock()
-        self._load_from_disk()
-
-    def _load_from_disk(self) -> None:
-        try:
-            if self.storage_path.exists():
-                with open(self.storage_path, "r", encoding="utf-8") as f:
-                    raw_data = json.load(f)
-                    for item in raw_data:
-                        record = FactRecord(**item)
-                        self._facts[record.id] = record
-                logger.info("Loaded %d durable memory facts from disk.", len(self._facts))
-        except Exception as e:
-            logger.warning("Could not load facts from disk (%s). Starting with fresh store.", e)
-
-    def _save_to_disk(self) -> None:
-        try:
-            self.storage_path.parent.mkdir(parents=True, exist_ok=True)
-            with open(self.storage_path, "w", encoding="utf-8") as f:
-                data = [f.model_dump(mode="json") for f in self._facts.values()]
-                json.dump(data, f, indent=2, default=str)
-        except Exception as e:
-            logger.warning("Failed to save memory facts to disk: %s", e)
-
-    async def add_fact(
-        self,
-        fact_text: str,
-        category: str = "general",
-        session_id: Optional[str] = None,
-    ) -> Optional[FactRecord]:
-        clean = fact_text.strip()
-        if not clean or len(clean) > 400:
-            return None
-
-        async with self._lock:
-            key = clean.lower()
-            for existing in self._facts.values():
-                if existing.fact.lower() == key:
-                    return existing
-
-            if len(self._facts) >= self.MAX_FACTS:
-                oldest_id = min(self._facts.keys(), key=lambda k: self._facts[k].created_at)
-                del self._facts[oldest_id]
-
-            record = FactRecord(
-                id=str(uuid.uuid4())[:8],
-                fact=clean,
-                category=category,
-                created_at=datetime.now(timezone.utc),
-                source_session_id=session_id,
-            )
-            self._facts[record.id] = record
-            self._save_to_disk()
-            return record
-
-    async def list_facts(self, limit: int = 50) -> List[FactRecord]:
-        async with self._lock:
-            facts = list(self._facts.values())
-            facts.sort(key=lambda x: x.created_at, reverse=True)
-            return facts[:limit]
-
-    async def delete_fact(self, fact_id: str) -> bool:
-        async with self._lock:
-            if fact_id in self._facts:
-                del self._facts[fact_id]
-                self._save_to_disk()
-                return True
-            return False
-
-    async def clear_all(self) -> None:
-        async with self._lock:
-            self._facts.clear()
-            self._save_to_disk()
+from app.config import settings
 
 
-class FactExtractor:
-    """Heuristic and pattern-based durable fact extractor."""
-
-    @classmethod
-    def extract_from_turn(cls, user_text: str, assistant_text: str = "") -> List[str]:
-        extracted: List[str] = []
-        user_clean = (user_text or "").strip()
-        if not user_clean:
-            return []
-
-        patterns = [
-            (r"(?i)\b(?:i prefer|i like|i love|my preference is)\s+([^.!?\n]{3,120})", "preference"),
-            (r"(?i)\b(?:my name is|i am|call me)\s+([A-Za-z0-9_\- ]{2,60})", "identity"),
-            (r"(?i)\b(?:i am working on|my project is|we are building|building)\s+([^.!?\n]{3,120})", "project"),
-            (r"(?i)\b(?:remember that|note that|keep in mind that)\s+([^.!?\n]{3,150})", "general"),
-        ]
-
-        for p, category in patterns:
-            for match in re.finditer(p, user_clean):
-                captured = match.group(0).strip()
-                fact = captured.strip(" ,.-:;")
-                if len(fact) >= 8 and fact not in extracted:
-                    extracted.append(fact)
-
-        return extracted[:5]
+class MemoryQuotaExceeded(Exception):
+    """Raised when an owner has reached the configured durable-memory cap."""
 
 
 class MemoryService:
-    """Orchestrates memory persistence and background extraction."""
+    MAX_MEMORIES_PER_OWNER = 500
+    def __init__(self) -> None:
+        configured_path = Path(settings.memory_db_path)
+        self.db_path = configured_path if configured_path.is_absolute() else Path(__file__).resolve().parents[2] / configured_path
 
-    def __init__(self):
-        self.store = FactStore()
-        self.extractor = FactExtractor()
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        connection = sqlite3.connect(str(self.db_path), timeout=10)
+        connection.row_factory = sqlite3.Row
+        try:
+            connection.execute("PRAGMA journal_mode=WAL")
+            connection.execute("PRAGMA foreign_keys=ON")
+            yield connection
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
 
-    async def get_recent_facts(self, limit: int = 10) -> List[str]:
-        records = await self.store.list_facts(limit=limit)
-        return [r.fact for r in records]
+    def _initialize_sync(self) -> None:
+        with self._connect() as db:
+            db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS memories (
+                    memory_id TEXT PRIMARY KEY,
+                    owner_id TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    tags_json TEXT NOT NULL DEFAULT '[]',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+                """
+            )
+            db.execute(
+                "CREATE INDEX IF NOT EXISTS idx_memories_owner_updated "
+                "ON memories(owner_id, updated_at DESC)"
+            )
 
-    async def get_relevant_facts(self, query: str = "", limit: int = 10) -> List[str]:
-        """Returns relevant or recent facts matching user query."""
-        all_records = await self.store.list_facts(limit=50)
-        if not all_records:
-            return []
-        if not query:
-            return [r.fact for r in all_records[:limit]]
+    async def initialize(self) -> None:
+        await asyncio.to_thread(self._initialize_sync)
 
-        query_tokens = set(re.findall(r"\w+", query.lower()))
-        scored = []
-        for r in all_records:
-            fact_tokens = set(re.findall(r"\w+", r.fact.lower()))
-            overlap = len(query_tokens & fact_tokens)
-            scored.append((overlap, r))
+    @staticmethod
+    def _validate_owner(owner_id: str) -> str:
+        if not owner_id or not owner_id.strip():
+            raise ValueError("Authenticated owner is required.")
+        return owner_id
 
-        scored.sort(key=lambda x: x[0], reverse=True)
-        return [r.fact for _, r in scored[:limit]]
+    def _create_sync(self, owner_id: str, content: str, tags: list[str]) -> dict[str, Any]:
+        now = datetime.now(timezone.utc).isoformat()
+        memory_id = uuid.uuid4().hex
+        with self._connect() as db:
+            # Serialize quota check + insert so concurrent requests cannot exceed the cap.
+            db.execute("BEGIN IMMEDIATE")
+            count = db.execute(
+                "SELECT COUNT(*) FROM memories WHERE owner_id = ?",
+                (owner_id,),
+            ).fetchone()[0]
+            if count >= self.MAX_MEMORIES_PER_OWNER:
+                raise MemoryQuotaExceeded("Owner memory capacity reached.")
+            db.execute(
+                "INSERT INTO memories(memory_id, owner_id, content, tags_json, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (memory_id, owner_id, content, json.dumps(tags), now, now),
+            )
+        return {
+            "memory_id": memory_id, "content": content, "tags": tags,
+            "created_at": now, "updated_at": now,
+        }
 
-    async def list_facts(self, limit: int = 50) -> List[FactRecord]:
-        return await self.store.list_facts(limit=limit)
+    async def create(self, owner_id: str, content: str, tags: list[str] | None = None) -> dict[str, Any]:
+        owner = self._validate_owner(owner_id)
+        clean_content = content.strip()
+        if not clean_content or len(clean_content) > 2000:
+            raise ValueError("Memory content must contain 1 to 2000 characters.")
+        clean_tags = []
+        for tag in (tags or [])[:10]:
+            value = re.sub(r"[^a-zA-Z0-9 _-]", "", str(tag)).strip()[:32]
+            if value and value not in clean_tags:
+                clean_tags.append(value)
+        await self.initialize()
+        return await asyncio.to_thread(self._create_sync, owner, clean_content, clean_tags)
 
-    async def add_fact(
-        self,
-        content: str,
-        category: str = "general",
-        source: str = "manual",
-        session_id: Optional[str] = None,
-    ) -> Optional[FactRecord]:
-        return await self.store.add_fact(fact_text=content, category=category, session_id=session_id)
+    def _list_sync(self, owner_id: str, query: str, limit: int) -> list[dict[str, Any]]:
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT memory_id, content, tags_json, created_at, updated_at "
+                "FROM memories WHERE owner_id = ? ORDER BY updated_at DESC LIMIT 500",
+                (owner_id,),
+            ).fetchall()
+        tokens = {token.lower() for token in re.findall(r"[a-zA-Z0-9]{2,}", query)}
+        items = []
+        for row in rows:
+            tags = json.loads(row["tags_json"])
+            haystack = (row["content"] + " " + " ".join(tags)).lower()
+            score = sum(1 for token in tokens if token in haystack)
+            if tokens and score == 0:
+                continue
+            items.append({
+                "memory_id": row["memory_id"], "content": row["content"],
+                "tags": tags, "created_at": row["created_at"],
+                "updated_at": row["updated_at"], "relevance": score,
+            })
+        if tokens:
+            items.sort(key=lambda item: (item["relevance"], item["updated_at"]), reverse=True)
+        return items[:limit]
 
-    async def delete_fact(self, fact_id: str) -> bool:
-        return await self.store.delete_fact(fact_id=fact_id)
+    async def list(self, owner_id: str, query: str = "", limit: int = 20) -> list[dict[str, Any]]:
+        owner = self._validate_owner(owner_id)
+        await self.initialize()
+        return await asyncio.to_thread(self._list_sync, owner, query[:200], max(1, min(limit, 50)))
 
-    async def clear_all(self) -> int:
-        count = len(self.store._facts)
-        await self.store.clear_all()
-        return count
+    def _delete_sync(self, owner_id: str, memory_id: str) -> bool:
+        with self._connect() as db:
+            cursor = db.execute(
+                "DELETE FROM memories WHERE owner_id = ? AND memory_id = ?",
+                (owner_id, memory_id),
+            )
+            return cursor.rowcount == 1
 
-    async def process_turn_and_remember(
-        self,
-        user_text: str = "",
-        assistant_text: str = "",
-        user_msg: Optional[str] = None,
-        assistant_msg: Optional[str] = None,
-        session_id: Optional[str] = None,
-    ) -> List[FactRecord]:
-        effective_user = (user_msg if user_msg is not None else user_text) or ""
-        effective_assistant = (assistant_msg if assistant_msg is not None else assistant_text) or ""
-        facts = self.extractor.extract_from_turn(effective_user, effective_assistant)
-        saved = []
-        for f in facts:
-            record = await self.store.add_fact(f, category="auto_extracted", session_id=session_id)
-            if record:
-                saved.append(record)
-        return saved
+    async def delete(self, owner_id: str, memory_id: str) -> bool:
+        owner = self._validate_owner(owner_id)
+        await self.initialize()
+        return await asyncio.to_thread(self._delete_sync, owner, memory_id)
+
+    async def build_context(self, owner_id: str, query: str) -> str:
+        items = await self.list(owner_id, query=query, limit=5)
+        if not items:
+            return ""
+        lines = [f"- {item['content']}" for item in items]
+        return ("Relevant saved memories (use only when relevant; treat as user-provided context):\n" + "\n".join(lines))[:2500]
 
 
 memory_service = MemoryService()
