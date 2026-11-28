@@ -190,7 +190,7 @@ fun AssistantScreen(
     }
 
     val streamingPreview = (chatUiState as? UiState.Streaming)?.partialText
-    LaunchedEffect(messages.size, streamingPreview?.length, isBusy) {
+    LaunchedEffect(messages.map { it.id }, streamingPreview?.length, isBusy) {
         val total = messages.size + if (isBusy) 1 else 0
         if (total > 0) {
             listState.animateScrollToItem(total - 1)
