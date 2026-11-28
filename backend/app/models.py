@@ -157,6 +157,11 @@ class SecurityFinding(BaseModel):
     matched_text: Optional[str] = Field(default=None, description="Masked or truncated detected text")
 
 
+class MemoryCreateRequest(StrictInputModel):
+    content: str = Field(..., min_length=1, max_length=2000)
+    tags: List[str] = Field(default_factory=list, max_length=10)
+
+
 class SecurityScanRequest(StrictInputModel):
     text: str = Field(..., min_length=1, max_length=10000, description="Text to scan for secrets and injections")
     redact: bool = Field(default=True, description="Whether to return redacted safe text")
