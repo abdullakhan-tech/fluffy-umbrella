@@ -1,3 +1,5 @@
+import { transcribeAudio, sttReady } from './lib/speech-to-text.js';
+import { synthesizeSpeech, ttsReady } from './lib/text-to-speech.js';
 // Zaythar Office - Agent Browser server (Node 18+, no dependencies).
 // Safe by design: key-protected, SSRF-blocked, rate-limited, social posts need human approval.
 // Integrated with Zaythar AI Engine (Gemini / FastAPI / Claude / OpenAI) and Firecrawl.

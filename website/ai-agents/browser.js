@@ -35,6 +35,29 @@ async function poll(){if(memView)return;try{const r=await call('/api/jobs'),j=(r
   $('div',d,'🔧 '+i.by+' ka patch: '+i.title+' ('+i.data.files.map(f=>f.path).join(', ')+')');
   [['✅ PR banao',1],['✖ Radd',0]].forEach(([n,v])=>{const x=$('button',d,n);x.style.marginRight='6px';x.onclick=async()=>{x.disabled=true;try{const z=await call('/api/approvals',{method:'POST',body:JSON.stringify({id:i.id,approve:!!v})});x.textContent=z.url||z.error||'Ho gaya'}catch(e){x.textContent='Error: '+e.message}}})})}catch(e){}}
 setInterval(()=>{if(box.style.display!=='none')poll()},4000);
+
+window.transcribeAudio = async (audioBase64, mimeType = 'audio/webm', language = 'ur-PK') => {
+  try {
+    return await call('/api/voice/transcribe', {
+      method: 'POST',
+      body: JSON.stringify({ audio: audioBase64, mimeType, language })
+    });
+  } catch (e) {
+    return { text: '', error: e.message };
+  }
+};
+
+window.synthesizeAudio = async (text, agent = 'boss') => {
+  try {
+    return await call('/api/voice/synthesize', {
+      method: 'POST',
+      body: JSON.stringify({ text, agent, language: 'ur-PK' })
+    });
+  } catch (e) {
+    return { error: e.message };
+  }
+};
+
 const _cmd=window.cmd;
 window.cmd=async(txt,local)=>{const m=/^\s*(jarvis|friday|omnivex|rio|carbon|neon|argon)[\s,:]+(.+)/i.exec(txt||'');
  if(m&&!local){const w=AG.find(x=>x.name===m[1].toLowerCase()),rp=document.getElementById('rp');

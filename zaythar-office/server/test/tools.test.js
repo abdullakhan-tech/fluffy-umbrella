@@ -98,3 +98,71 @@ test('agent LLM rejects a conversation without a user turn', async () => {
     /user message/
   );
 });
+
+test('speech_to_text and text_to_speech tools run correctly', async () => {
+  const c = mk();
+  assert.ok(TOOLS.speech_to_text, 'speech_to_text exists');
+  assert.ok(TOOLS.text_to_speech, 'text_to_speech exists');
+  assert.ok(TOOLS.voice_speak, 'voice_speak exists');
+
+  // Jarvis runs speech_to_text
+  const sttRes = await callTool('jarvis', ['speech_to_text'], {
+    tool: 'speech_to_text',
+    args: { audio: 'bW9jayBhdWRpbw==' }
+  }, c);
+  const sttObj = JSON.parse(sttRes);
+  assert.ok(sttObj.provider);
+
+  // Rio runs text_to_speech
+  const ttsRes = await callTool('rio', ['text_to_speech'], {
+    tool: 'text_to_speech',
+    args: { text: 'Aap sab ko salam!' }
+  }, c);
+  const ttsObj = JSON.parse(ttsRes);
+  assert.ok(ttsObj.provider);
+
+  // Rio speaks voice
+  const speakRes = await callTool('rio', ['voice_speak'], {
+    tool: 'voice_speak',
+    args: { text: 'Zaythar AI Office ab bol sakta hai!' }
+  }, c);
+  assert.match(speakRes, /Awaaz boli gayi/);
+});
+
+test('voice ready checks return valid provider information', async () => {
+  const { sttReady } = await import('../lib/speech-to-text.js');
+  const { ttsReady } = await import('../lib/text-to-speech.js');
+  const stt = sttReady();
+  const tts = ttsReady();
+  assert.equal(typeof stt.ready, 'boolean');
+  assert.ok(stt.provider);
+  assert.equal(typeof tts.ready, 'boolean');
+  assert.ok(tts.provider);
+});
+
+test('connector tools (teams, gitlab, fireflies, azure) have safe fallbacks', async () => {
+  const c = mk();
+  const teamsRes = await callTool('rio', ['teams_message'], {
+    tool: 'teams_message',
+    args: { text: 'Task completed' }
+  }, c);
+  assert.match(teamsRes, /Teams/);
+
+  const gitlabRes = await callTool('friday', ['gitlab_read'], {
+    tool: 'gitlab_read',
+    args: { project: 'my-proj', path: 'src/main.js' }
+  }, c);
+  assert.ok(typeof gitlabRes === 'string');
+
+  const firefliesRes = await callTool('omnivex', ['fireflies_transcript'], {
+    tool: 'fireflies_transcript',
+    args: { transcriptId: 'meeting-123' }
+  }, c);
+  assert.ok(typeof firefliesRes === 'string');
+
+  const azureRes = await callTool('carbon', ['azure_graph_query'], {
+    tool: 'azure_graph_query',
+    args: { endpoint: 'users' }
+  }, c);
+  assert.ok(typeof azureRes === 'string');
+});
