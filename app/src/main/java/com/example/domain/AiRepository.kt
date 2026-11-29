@@ -3,6 +3,7 @@ package com.example.domain
 import android.graphics.Bitmap
 import android.util.Log
 import com.example.data.local.ZaytharPreferences
+import com.example.data.remote.CompanionChatMessage
 import com.example.data.remote.FirestorePluginConfig
 import com.example.data.remote.FirestoreRepository
 import com.example.data.remote.FirestoreSessionAndBrainStore

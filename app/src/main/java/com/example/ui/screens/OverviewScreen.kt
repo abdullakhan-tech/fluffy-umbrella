@@ -75,6 +75,7 @@ fun OverviewScreen(
     onNavigate: (String) -> Unit,
     ragCorpusCount: Int = 0
 ) {
+    val cyber = LocalCyberColors.current
     val activeRoute = ProviderRoute.fromId(prefs.selectedProviderRoute)
     val uptimeLabel = if (uptimeSeconds < 60) "${uptimeSeconds}s" else "${uptimeSeconds / 60}m ${uptimeSeconds % 60}s"
     val uptimeProgress = (uptimeSeconds / 3600f).coerceIn(0.05f, 1f)

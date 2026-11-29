@@ -31,6 +31,7 @@ import androidx.navigation.compose.composable
 import com.example.domain.UiState
 import com.example.ui.components.ZaytharNavDestination
 import com.example.ui.screens.AssistantScreen
+import com.example.ui.screens.ArtifactsScreen
 import com.example.ui.screens.AiAgentsOfficeScreen
 import com.example.ui.screens.CameraEyesScreen
 import com.example.ui.screens.CodeCopilotScreen
