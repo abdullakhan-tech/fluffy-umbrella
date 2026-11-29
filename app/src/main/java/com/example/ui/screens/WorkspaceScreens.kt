@@ -128,7 +128,11 @@ fun ModelMatrixScreen(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "This selects the Firebase AI Logic Gemini model route used for future chat, AI Brain, Code Copilot, and multi-agent requests.",
+                    text = if (currentRoute.companionProvider != null) {
+                        "This route sends text chat through the secure companion backend. Add the provider key on the server and set an HTTPS backend URL. Brain, image and Code Copilot workspaces still use the configured Firebase Gemini route."
+                    } else {
+                        "This selects the Firebase AI Logic Gemini route used by chat, AI Brain, Code Copilot, image and multi-agent workspaces. Enable the companion backend in Settings to use external OpenAI or Claude routes."
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

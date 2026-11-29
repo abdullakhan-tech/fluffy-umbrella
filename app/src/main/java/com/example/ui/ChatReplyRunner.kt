@@ -11,11 +11,14 @@ import com.example.domain.AgentRole
 import com.example.domain.AiRepository
 import com.example.domain.ChatStreamEvent
 import com.example.domain.GuestWorkspaceStore
+import com.example.domain.ProviderRoute
+import com.example.domain.CompanionAiBridge
 import com.example.domain.UiState
 import com.example.domain.ZaytharSystemPrompts
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.update
 
 private const val RUNNER_TAG = "ChatReplyRunner"
@@ -97,16 +100,47 @@ internal class ChatReplyRunner(
             var searchEntryPointHtml = ""
             var thoughtSummary = ""
 
-            aiRepo.streamChatReply(
-                message = text,
-                agent = agent,
-                prefs = currentPrefs,
-                recentHistory = historySnapshot,
-                activePlugins = activePlugins,
-                webConnectEnabled = currentPrefs.webConnectEnabled,
-                mapsGroundingEnabled = currentPrefs.mapsGroundingEnabled,
-                attachedImage = attachedImage
-            ).collect { event ->
+            val selectedRoute = ProviderRoute.fromId(currentPrefs.selectedProviderRoute)
+            val useCompanion = currentPrefs.useCompanionBackend || selectedRoute.companionProvider != null
+            if (useCompanion && attachedImage != null) {
+                throw IllegalArgumentException(
+                    "Image chat currently uses the Firebase Gemini route. Switch to a Gemini route to analyse attached photos."
+                )
+            }
+            val reasoningEffort = when {
+                !currentPrefs.thinkingEnabled -> "low"
+                currentPrefs.cognitiveCapacity >= 95f -> "max"
+                currentPrefs.cognitiveCapacity >= 85f -> "xhigh"
+                currentPrefs.cognitiveCapacity >= 65f -> "high"
+                else -> "medium"
+            }
+            val chatFlow = if (useCompanion) {
+                flow {
+                    CompanionAiBridge.streamFromCompanion(
+                        prefs = currentPrefs,
+                        message = text,
+                        recentHistory = historySnapshot,
+                        temperature = (0.35f + (currentPrefs.creativityBias / 100f) * 0.65f).coerceIn(0.2f, 1.0f),
+                        provider = selectedRoute.companionProvider ?: "auto",
+                        model = selectedRoute.takeIf { it.companionProvider != null && it != ProviderRoute.PYTHON_COMPANION }?.modelName,
+                        sessionId = sessionId,
+                        reasoningEffort = reasoningEffort,
+                        collector = this
+                    )
+                }
+            } else {
+                aiRepo.streamChatReply(
+                    message = text,
+                    agent = agent,
+                    prefs = currentPrefs,
+                    recentHistory = historySnapshot,
+                    activePlugins = activePlugins,
+                    webConnectEnabled = currentPrefs.webConnectEnabled,
+                    mapsGroundingEnabled = currentPrefs.mapsGroundingEnabled,
+                    attachedImage = attachedImage
+                )
+            }
+            chatFlow.collect { event ->
                 when (event) {
                     is ChatStreamEvent.Chunk -> chatUiStateFlow.value = UiState.Streaming(
                         partialText = event.accumulatedText,

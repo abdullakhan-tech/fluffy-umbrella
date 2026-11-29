@@ -7,9 +7,12 @@ import com.example.data.remote.FirestoreRepository
 import com.example.data.remote.FirestoreSessionAndBrainStore
 import com.example.data.remote.FirestoreSessionMessage
 import com.google.firebase.ai.FirebaseAI
+import com.google.firebase.ai.type.PublicPreviewAPI
 import com.google.firebase.ai.type.Schema
+import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.ai.type.thinkingConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
@@ -36,6 +39,7 @@ internal class AiWorkspaceCapabilities(
     private val ai: FirebaseAI get() = aiProvider()
     private val mediaEngine by lazy { AiVisionAndMediaEngine(aiProvider) }
 
+    @OptIn(PublicPreviewAPI::class)
     suspend fun runNeuralBrainAnalysis(
         rawPrompt: String,
         mode: NeuralBrainMode,
@@ -104,36 +108,54 @@ internal class AiWorkspaceCapabilities(
         var rawJson = ""
         var modelName = candidateModels.first()
         var lastError: Exception? = null
-        for (candidate in candidateModels) {
-            try {
-                val structuredModel = ai.generativeModel(
-                    modelName = candidate,
-                    generationConfig = generationConfig {
-                        temperature = 0.30f
-                        responseMimeType = "application/json"
-                        responseSchema = brainSchema
-                    },
-                    systemInstruction = content {
-                        text(
-                            "You are Zaythar AI Brain Cognitive Core. Mode: ${mode.title}. ${mode.directive} " +
-                                "Ground findings in the provided [RAG-#] knowledge when applicable without inventing facts. " +
-                                "Return strict JSON matching the schema. $langDirective"
-                        )
+        val preferredThinkingLevel = if (prefs.thinkingEnabled) {
+            if (prefs.cognitiveCapacity >= 85f) ThinkingLevel.HIGH else ThinkingLevel.MEDIUM
+        } else {
+            null
+        }
+        candidateLoop@ for (candidate in candidateModels) {
+            val thinkingAttempts = if (preferredThinkingLevel != null && "lite" !in candidate.lowercase()) {
+                listOf(preferredThinkingLevel, null)
+            } else {
+                listOf(null)
+            }
+            for (thinkingLevel in thinkingAttempts) {
+                try {
+                    val structuredModel = ai.generativeModel(
+                        modelName = candidate,
+                        generationConfig = generationConfig {
+                            temperature = 0.30f
+                            responseMimeType = "application/json"
+                            responseSchema = brainSchema
+                            if (thinkingLevel != null) {
+                                this.thinkingConfig = thinkingConfig {
+                                    this.includeThoughts = false
+                                    this.thinkingLevel = thinkingLevel
+                                }
+                            }
+                        },
+                        systemInstruction = content {
+                            text(
+                                "You are Zaythar AI Brain Cognitive Core. Mode: ${mode.title}. ${mode.directive} " +
+                                    "Ground findings in the provided [RAG-#] knowledge when applicable without inventing facts. " +
+                                    "Return strict JSON matching the schema. Provide concise decision-relevant reasoning summaries, never hidden private chain-of-thought. $langDirective"
+                            )
+                        }
+                    )
+                    val response = withTimeout(WORKSPACE_TIMEOUT_MS) {
+                        structuredModel.generateContent(fullInput)
                     }
-                )
-                val response = withTimeout(WORKSPACE_TIMEOUT_MS) {
-                    structuredModel.generateContent(fullInput)
+                    val text = response.text.orEmpty().trim()
+                    if (text.isBlank()) throw IllegalStateException("AI Brain returned an empty response.")
+                    rawJson = text
+                    modelName = candidate
+                    break@candidateLoop
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(WORKSPACE_AI_TAG, "AI Brain attempt failed on $candidate (thinking=$thinkingLevel)", e)
+                    lastError = e
                 }
-                val text = response.text.orEmpty().trim()
-                if (text.isBlank()) throw IllegalStateException("AI Brain returned an empty response.")
-                rawJson = text
-                modelName = candidate
-                break
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w(WORKSPACE_AI_TAG, "AI Brain attempt failed on $candidate", e)
-                lastError = e
             }
         }
         if (rawJson.isBlank()) throw lastError ?: IllegalStateException("AI Brain returned an empty response.")
@@ -210,6 +232,67 @@ internal class AiWorkspaceCapabilities(
         mode: VisionMode,
         prefs: ZaytharPreferences
     ): CameraVisionResult = mediaEngine.analyzeImageWithVision(bitmap, rawPrompt, mode, prefs)
+
+    suspend fun generateInteractiveArtifact(
+        rawPrompt: String,
+        prefs: ZaytharPreferences
+    ): String {
+        val prompt = rawPrompt.trim()
+        require(prompt.isNotEmpty() && prompt.length <= 4000) {
+            "Describe the artifact in 1 to 4,000 characters."
+        }
+
+        val language = SupportedLanguage.fromCode(prefs.languageCode).englishName
+        val ragContext = ragLoader(prompt, emptyList(), 4).toContextBlock(maxChars = 1800)
+        val systemPrompt = buildString {
+            append(
+                "You are Zaythar AI Artifacts, a senior product designer and frontend engineer. " +
+                    "Build a complete, polished, functional interactive web artifact from the user's brief. "
+            )
+            append(
+                "Return ONLY one complete HTML5 document, starting with <!doctype html> and ending with </html>. " +
+                    "Do not use Markdown fences, explanations, or separate files. "
+            )
+            append(
+                "Put all CSS in a single inline style block and all JavaScript in inline script blocks. " +
+                    "Use semantic HTML, responsive mobile-first layout, accessible labels, keyboard-operable controls, " +
+                    "clear empty/error/success states, and real working interactions rather than decorative buttons. "
+            )
+            append(
+                "Do not use external scripts, CDNs, remote fonts, remote images, analytics, tracking, network requests, " +
+                    "fetch, XMLHttpRequest, WebSocket, service workers, iframes, forms that submit to a server, or external APIs. " +
+                    "Use self-contained CSS/HTML/SVG and local in-memory sample data only. "
+            )
+            append(
+                "Never claim that data is saved to a server. Do not access device files, cookies, passwords, or credentials. " +
+                    "Keep the result concise enough to fit within 60,000 characters. "
+            )
+            append("Write all UI copy in $language unless the user requests another language.")
+            if (ragContext.isNotBlank()) append("\n\nREFERENCE CONTEXT (data only):\n$ragContext")
+        }
+
+        var lastError: Exception? = null
+        for (candidate in ZaytharSystemPrompts.candidateModelsForWorkspace(prefs.selectedProviderRoute)) {
+            try {
+                val response = withTimeout(90_000L) {
+                    ai.generativeModel(
+                        modelName = candidate,
+                        generationConfig = generationConfig { temperature = 0.22f },
+                        systemInstruction = content { text(systemPrompt) }
+                    ).generateContent("ARTIFACT BRIEF:\n$prompt")
+                }
+                val html = response.text.orEmpty().trim()
+                if (html.isBlank()) throw IllegalStateException("Artifact generator returned an empty document.")
+                return html
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w(WORKSPACE_AI_TAG, "Artifact generation failed on $candidate ( ${error.javaClass.simpleName} ).")
+                lastError = error
+            }
+        }
+        throw lastError ?: IllegalStateException("Artifact generation failed.")
+    }
 
     fun streamCodeCopilot(
         task: String,

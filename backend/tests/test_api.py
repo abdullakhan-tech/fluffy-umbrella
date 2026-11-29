@@ -24,6 +24,12 @@ def client(monkeypatch):
 
     monkeypatch.setattr(security, "verify_firebase_id_token", fake_id_token)
     monkeypatch.setattr(security, "verify_app_check_token", lambda token: {"app_id": "test"})
+    # Provider tests stay deterministic even when a developer shell has real keys configured.
+    monkeypatch.setattr(settings, "openai_api_key", "")
+    monkeypatch.setattr(settings, "anthropic_api_key", "")
+    monkeypatch.setattr(settings, "gemini_api_key", "")
+    monkeypatch.setattr(settings, "ollama_base_url", "")
+    monkeypatch.setattr(settings, "default_ai_provider", "auto")
     rate_limiter.reset()
     with TestClient(app) as test_client:
         yield test_client
@@ -99,7 +105,7 @@ def test_chat_completion_requires_auth_and_uses_local_fallback(client):
     )
     assert response.status_code == 200
     data = response.json()
-    assert data["status"] == "success"
+    assert data["status"] == "degraded"
     assert data["provider_used"] == "local_engine"
     assert "At your service" in data["reply"]
 
@@ -107,6 +113,40 @@ def test_chat_completion_requires_auth_and_uses_local_fallback(client):
 def test_chat_request_validation_rejects_empty_history(client):
     response = client.post("/api/v1/chat", headers=auth_headers("alice"), json={"messages": []})
     assert response.status_code == 422
+
+
+def test_explicit_provider_without_server_credentials_returns_clear_503(client):
+    response = client.post(
+        "/api/v1/chat",
+        headers=auth_headers("alice"),
+        json={
+            "messages": [{"role": "user", "content": "Hello"}],
+            "provider": "openai",
+        },
+    )
+    assert response.status_code == 503
+    assert "not configured" in response.json()["detail"].lower()
+
+
+def test_reasoning_effort_validation_accepts_supported_levels_and_rejects_unknown(client):
+    valid = client.post(
+        "/api/v1/chat",
+        headers=auth_headers("alice"),
+        json={
+            "messages": [{"role": "user", "content": "Hello"}],
+            "reasoning_effort": "xhigh",
+        },
+    )
+    assert valid.status_code == 200
+    invalid = client.post(
+        "/api/v1/chat",
+        headers=auth_headers("alice"),
+        json={
+            "messages": [{"role": "user", "content": "Hello"}],
+            "reasoning_effort": "turbo",
+        },
+    )
+    assert invalid.status_code == 422
 
 
 def test_client_cannot_override_server_system_prompt_or_owner(client):
@@ -407,9 +447,15 @@ def test_models_endpoint_is_public_and_truthful(client):
     response = client.get("/api/v1/models")
     assert response.status_code == 200
     data = response.json()
-    assert {provider["id"] for provider in data["providers"]} == {"openai", "gemini", "ollama"}
+    assert {provider["id"] for provider in data["providers"]} == {"openai", "anthropic", "gemini", "ollama"}
     assert all("configured" in provider and "default_model" in provider for provider in data["providers"])
-    assert "GPT-6" not in str(data)
+    openai = next(provider for provider in data["providers"] if provider["id"] == "openai")
+    anthropic = next(provider for provider in data["providers"] if provider["id"] == "anthropic")
+    assert openai["default_model"] == "gpt-6.2-astra"
+    assert openai["api"] == "Responses"
+    assert anthropic["default_model"] == "claude-opus-5-5"
+    assert anthropic["api"] == "Messages"
+    assert openai["configured"] is False and anthropic["configured"] is False
 
 
 def test_chat_response_contract_for_authenticated_android_client(client):
@@ -421,6 +467,6 @@ def test_chat_response_contract_for_authenticated_android_client(client):
     assert response.status_code == 200
     data = response.json()
     assert isinstance(data.get("reply"), str) and data["reply"]
-    assert data.get("status") == "success"
-    assert data.get("provider_used")
-    assert data.get("model_used")
+    assert data.get("status") == "degraded"
+    assert data.get("provider_used") == "local_engine"
+    assert data.get("model_used") == "zaythar-degraded-fallback"

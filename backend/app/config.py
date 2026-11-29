@@ -25,9 +25,14 @@ class Settings(BaseSettings):
 
     # Provider configurations (kept server-side only per Rule 2 and Rule 3)
     openai_api_key: str = ""
+    openai_default_model: str = "gpt-6.2-astra"
+    anthropic_api_key: str = ""
+    anthropic_default_model: str = "claude-opus-5-5"
     gemini_api_key: str = ""
+    gemini_default_model: str = "gemini-3.8-flash"
     ollama_base_url: str = "http://localhost:11434"
-    default_ai_provider: str = "fallback"
+    ollama_default_model: str = "llama3"
+    default_ai_provider: str = "auto"
 
     # Retry only transient provider failures; the initial request counts as an attempt.
     provider_max_attempts: int = Field(default=2, ge=1, le=3)

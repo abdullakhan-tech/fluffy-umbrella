@@ -141,6 +141,9 @@ class NexusWorkspaceViewModel(
     private val _studioImageState = MutableStateFlow<UiState<GeneratedImageResult>>(UiState.Idle)
     val studioImageState: StateFlow<UiState<GeneratedImageResult>> = _studioImageState.asStateFlow()
 
+    private val _artifactState = MutableStateFlow<UiState<String>>(UiState.Idle)
+    val artifactState: StateFlow<UiState<String>> = _artifactState.asStateFlow()
+
     private val _engineDiagnosticsState = MutableStateFlow<UiState<EngineHealthReport>>(UiState.Idle)
     val engineDiagnosticsState: StateFlow<UiState<EngineHealthReport>> = _engineDiagnosticsState.asStateFlow()
 
@@ -325,6 +328,45 @@ class NexusWorkspaceViewModel(
                 val msg = "Code Copilot generation failed. Please try again."
                 _codeCopilotState.value = UiState.Error(msg)
                 onToast(msg)
+            }
+        }
+    }
+
+    fun generateInteractiveArtifact(
+        prompt: String,
+        prefs: ZaytharPreferences,
+        onToast: (String) -> Unit
+    ) {
+        val cleaned = prompt.trim()
+        if (cleaned.isEmpty()) {
+            onToast("Describe the artifact you want to build.")
+            return
+        }
+        if (cleaned.length > 4000) {
+            onToast("Artifact brief must be 4,000 characters or fewer.")
+            return
+        }
+        if (_artifactState.value is UiState.Loading) return
+
+        viewModelScope.launch {
+            _artifactState.value = UiState.Loading
+            try {
+                val html = aiRepo.generateInteractiveArtifact(cleaned, prefs)
+                _artifactState.value = UiState.Success(html)
+                onToast("Interactive artifact is ready. Edit the source or preview it.")
+            } catch (e: TimeoutCancellationException) {
+                val message = "Artifact generation timed out. Please try a shorter brief."
+                _artifactState.value = UiState.Error(message)
+                onToast(message)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Artifact generation failed (${e.javaClass.simpleName}).")
+                val message = e.localizedMessage
+                    ?.takeIf { it.isNotBlank() }
+                    ?: "Artifact generation failed. Check the selected AI provider and try again."
+                _artifactState.value = UiState.Error(message)
+                onToast(message)
             }
         }
     }

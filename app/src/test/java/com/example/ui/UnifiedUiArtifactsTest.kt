@@ -198,6 +198,9 @@ class UnifiedUiArtifactsTest {
 
         composeRule.onNodeWithTag("accent_swatch_emerald").performScrollTo().assertIsDisplayed().performClick()
         assertEquals(0xFF2ED573L, selectedAccent)
+
+        composeRule.onNodeWithTag("accent_swatch_astra").performScrollTo().assertIsDisplayed().performClick()
+        assertEquals(0xFF8B5CF6L, selectedAccent)
     }
 
     @Test

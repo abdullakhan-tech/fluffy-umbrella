@@ -64,6 +64,7 @@ object ZaytharRoutes {
     const val AI_AGENTS = "ai_agents_office"
     const val MODELS = "models"
     const val STUDIO = "studio"
+    const val ARTIFACTS = "artifacts"
     const val CODE = "code"
     const val PROMPTS = "prompts"
     const val KNOWLEDGE = "knowledge"
@@ -87,9 +88,10 @@ internal val allZaytharDestinations = listOf(
     ZaytharNavDestination(ZaytharRoutes.CAMERA_EYES, "Camera Eyes", "WORKSPACE", Icons.Rounded.CameraAlt, "CAMERA", "EYES"),
     ZaytharNavDestination(ZaytharRoutes.PLUGINS, "Plugin Plug", "WORKSPACE", Icons.Rounded.Extension, "PLUGIN", "PLUG HUB"),
     ZaytharNavDestination(ZaytharRoutes.COLLABORATION, "Collaboration", "WORKSPACE", Icons.Rounded.Hub, "COLLABORATION", "NEXUS"),
-    ZaytharNavDestination(ZaytharRoutes.AI_AGENTS, "AI Agents", "WORKSPACE", Icons.Rounded.Hub, "ZAYTHAR", "AGENTS"),
+    ZaytharNavDestination(ZaytharRoutes.AI_AGENTS, "Zaythar AI Office", "WORKSPACE", Icons.Rounded.Hub, "ZAYTHAR", "OFFICE"),
     ZaytharNavDestination(ZaytharRoutes.MODELS, "Model Matrix", "WORKSPACE", Icons.Rounded.Layers, "AI MODEL", "MATRIX"),
     ZaytharNavDestination(ZaytharRoutes.STUDIO, "Image Generator", "WORKSPACE", Icons.Rounded.AutoAwesome, "MEDIA", "STUDIO"),
+    ZaytharNavDestination(ZaytharRoutes.ARTIFACTS, "AI Artifacts", "WORKSPACE", Icons.Rounded.AutoAwesome, "BUILD", "ARTIFACTS"),
     ZaytharNavDestination(ZaytharRoutes.CODE, "Code Interpreter", "WORKSPACE", Icons.Rounded.Code, "CODE", "COPILOT"),
     ZaytharNavDestination(ZaytharRoutes.PROMPTS, "Prompt Nexus", "WORKSPACE", Icons.AutoMirrored.Rounded.MenuBook, "PROMPT", "NEXUS"),
     ZaytharNavDestination(ZaytharRoutes.KNOWLEDGE, "Knowledge Base", "WORKSPACE", Icons.AutoMirrored.Rounded.LibraryBooks, "KNOWLEDGE", "BASE"),
@@ -140,6 +142,7 @@ internal fun ZaytharNavHost(
     val codeCopilotState by workspaceViewModel.codeCopilotState.collectAsStateWithLifecycle()
     val studioBriefState by workspaceViewModel.studioBriefState.collectAsStateWithLifecycle()
     val studioImageState by workspaceViewModel.studioImageState.collectAsStateWithLifecycle()
+    val artifactState by workspaceViewModel.artifactState.collectAsStateWithLifecycle()
     val engineDiagnosticsState by workspaceViewModel.engineDiagnosticsState.collectAsStateWithLifecycle()
     val agentRunState by workspaceViewModel.agentRunState.collectAsStateWithLifecycle()
     val liveVoiceStatus by workspaceViewModel.voiceAudio.liveVoiceStatus.collectAsStateWithLifecycle()
@@ -428,6 +431,19 @@ internal fun ZaytharNavHost(
                 imageState = studioImageState,
                 onGenerateImage = { prompt, style, ratio, refBitmap ->
                     workspaceViewModel.generateStudioImage(prompt, style, ratio, refBitmap, viewModel::emitToast)
+                },
+                onToast = viewModel::emitToast
+            )
+        }
+        composable(ZaytharRoutes.ARTIFACTS) {
+            ArtifactsScreen(
+                generationState = artifactState,
+                onGenerateArtifact = { prompt ->
+                    workspaceViewModel.generateInteractiveArtifact(
+                        prompt = prompt,
+                        prefs = prefs,
+                        onToast = viewModel::emitToast
+                    )
                 },
                 onToast = viewModel::emitToast
             )

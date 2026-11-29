@@ -23,7 +23,7 @@ from app.models import (
     SessionChatRequest,
     SessionSummary,
 )
-from app.services.ai_service import ai_service
+from app.services.ai_service import ProviderNotConfiguredError, ai_service
 from app.services.persona_service import persona_service
 from app.services.security_service import security_scanner
 from app.services.session_service import session_manager
@@ -174,9 +174,38 @@ async def health():
 async def list_models():
     """Expose only provider routes supported by this backend; never advertise unintegrated model brands."""
     providers = [
-        {"id": "openai", "name": "OpenAI", "configured": bool(settings.openai_api_key.strip()), "default_model": "gpt-4o-mini"},
-        {"id": "gemini", "name": "Google Gemini", "configured": bool(settings.gemini_api_key.strip()), "default_model": "gemini-1.5-flash"},
-        {"id": "ollama", "name": "Ollama", "configured": bool(settings.ollama_base_url.strip()), "default_model": "llama3"},
+        {
+            "id": "openai",
+            "name": "OpenAI",
+            "configured": bool(settings.openai_api_key.strip()),
+            "default_model": settings.openai_default_model,
+            "api": "Responses",
+            "reasoning_efforts": ["low", "medium", "high", "xhigh", "max"],
+        },
+        {
+            "id": "anthropic",
+            "name": "Anthropic",
+            "configured": bool(settings.anthropic_api_key.strip()),
+            "default_model": settings.anthropic_default_model,
+            "api": "Messages",
+            "reasoning_efforts": ["low", "medium", "high", "xhigh", "max"],
+        },
+        {
+            "id": "gemini",
+            "name": "Google Gemini",
+            "configured": bool(settings.gemini_api_key.strip()),
+            "default_model": settings.gemini_default_model,
+            "api": "generateContent",
+            "reasoning_efforts": ["low", "medium", "high"],
+        },
+        {
+            "id": "ollama",
+            "name": "Ollama",
+            "configured": bool(settings.ollama_base_url.strip()),
+            "default_model": settings.ollama_default_model,
+            "api": "chat",
+            "reasoning_efforts": [],
+        },
     ]
     return {"providers": providers, "selection": "auto", "note": "Model availability depends on server credentials and provider configuration."}
 
@@ -245,7 +274,13 @@ async def chat_completion(
             owner_id=user.uid,
             persona=request.persona,
             honorific=request.honorific,
+            reasoning_effort=request.reasoning_effort,
         )
+    except ProviderNotConfiguredError:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="The selected AI provider is not configured on the companion server.",
+        ) from None
     except Exception as exc:
         logger.error("Chat completion failed (%s)", type(exc).__name__)
         raise HTTPException(
@@ -270,6 +305,7 @@ async def chat_stream(
             owner_id=user.uid,
             persona=request.persona,
             honorific=request.honorific,
+            reasoning_effort=request.reasoning_effort,
         ),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
@@ -320,6 +356,7 @@ async def session_chat(
         owner_id=user.uid,
         persona=request.persona,
         honorific=request.honorific,
+        reasoning_effort=request.reasoning_effort,
     )
 
 
