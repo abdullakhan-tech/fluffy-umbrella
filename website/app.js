@@ -6,6 +6,9 @@
 // Global Application State
 const STATE = {
   activeView: localStorage.getItem("zaythar_view") || "chat",
+  autoSpeakVoice: localStorage.getItem("zaythar_autospeak") === "true",
+  activeArtifactPreset: "hologram",
+  isSpeaking: false,
   backendUrl: localStorage.getItem("zaythar_backend_url") || "http://localhost:8000",
   activePersona: localStorage.getItem("zaythar_persona") || "jarvis",
   honorific: localStorage.getItem("zaythar_honorific") || "Sir",
@@ -33,6 +36,204 @@ function readStoredJson(key, fallback) {
   } catch {
     return fallback;
   }
+}
+
+
+// ==========================================================================
+// ASTRA AGENTS & VOICE ENGINE (7 UNIQUE AGENT VOICES)
+// ==========================================================================
+const ASTRA_AGENTS = [
+  {
+    id: "jarvis",
+    name: "JARVIS",
+    role: "Executive Command AI",
+    tag: "Astra Prime",
+    color: "#00f2fe",
+    voiceTitle: "British Butler (Deep & Refined)",
+    pitch: 0.88,
+    rate: 0.95,
+    lang: "en-GB",
+    gender: "male",
+    greeting: "Good day, Sir. All Zaythar systems and cognitive nodes are operating at peak efficiency. How may I assist your command?",
+    desc: "Sophisticated executive orchestrator addressing you with maximum clarity, precision, and respect."
+  },
+  {
+    id: "friday",
+    name: "FRIDAY",
+    role: "Tactical Ops & Rapid Code",
+    tag: "Rapid Ops",
+    color: "#ec4899",
+    voiceTitle: "Warm & High-Efficiency Specialist",
+    pitch: 1.15,
+    rate: 1.08,
+    lang: "en-US",
+    gender: "female",
+    greeting: "Boss, FRIDAY online. I have your code telemetry and rapid deployment pipelines primed and ready.",
+    desc: "Fast, execution-focused specialist designed for high-velocity software engineering and tactical triage."
+  },
+  {
+    id: "omnivex",
+    name: "OMNIVEX",
+    role: "Deep Web Crawler & Systems",
+    tag: "Firecrawl Core",
+    color: "#f59e0b",
+    voiceTitle: "Resonant Synthetic Cybernetic",
+    pitch: 0.72,
+    rate: 0.92,
+    lang: "en-US",
+    gender: "male",
+    greeting: "Omnivex active. Crawling internet layers, querying API gateways, and synthesizing structured intelligence.",
+    desc: "Autonomous deep-web search agent with integrated Firecrawl scraping and full-spectrum data ingestion."
+  },
+  {
+    id: "rio",
+    name: "RIO",
+    role: "Creative Strategist & Companion",
+    tag: "Astra Creative",
+    color: "#10b981",
+    voiceTitle: "Vibrant & Dynamic Conversationalist",
+    pitch: 1.25,
+    rate: 1.12,
+    lang: "en-US",
+    gender: "female",
+    greeting: "Hey there! Rio here, ready to brainstorm, build killer concepts, and push the boundary of what's possible!",
+    desc: "High-energy, creative strategist designed for interactive ideation, product design, and creative writing."
+  },
+  {
+    id: "carbon",
+    name: "CARBON",
+    role: "Security Sentinel & Auditor",
+    tag: "Zero-Trust",
+    color: "#059669",
+    voiceTitle: "Methodical Deliberate Guardian",
+    pitch: 0.80,
+    rate: 0.90,
+    lang: "en-GB",
+    gender: "male",
+    greeting: "Carbon sentinel active. Perimeter locked down, cryptographic invariants inspected, zero vulnerabilities found.",
+    desc: "Methodical security engineer enforcing static analysis, permission boundaries, and airtight verification."
+  },
+  {
+    id: "neon",
+    name: "NEON",
+    role: "Cyberpunk UI & Visual Engine",
+    tag: "Synthwave",
+    color: "#a855f7",
+    voiceTitle: "Sharp Electronic Synthwave",
+    pitch: 1.12,
+    rate: 1.05,
+    lang: "en-AU",
+    gender: "female",
+    greeting: "Neon aesthetic initialized. Rendering holographic viewports, dynamic shaders, and futuristic design tokens.",
+    desc: "Aesthetic specialist creating hyper-modern dark themes, glowing HUDs, and interactive visual components."
+  },
+  {
+    id: "argon",
+    name: "ARGON",
+    role: "Quantum Reasoning & Data Scientist",
+    tag: "Quantum Core",
+    color: "#6366f1",
+    voiceTitle: "Solemn Quantum Intelligence",
+    pitch: 0.65,
+    rate: 0.88,
+    lang: "en-US",
+    gender: "male",
+    greeting: "Argon online. Processing probabilistic models across all multidimensional parameter planes.",
+    desc: "Deep mathematical reasoning engine specialized in quantitative analytics, ML pipelines, and data models."
+  }
+];
+
+function getAgent(id) {
+  return ASTRA_AGENTS.find(a => a.id === id) || ASTRA_AGENTS[0];
+}
+
+// Speak in Agent's Unique Voice
+function speakAgentVoice(agentId, text, onEnd = null) {
+  if (!("speechSynthesis" in window)) {
+    showToast("Speech synthesis not supported in this browser", "error");
+    if (onEnd) onEnd();
+    return;
+  }
+
+  window.speechSynthesis.cancel();
+  const agent = getAgent(agentId);
+  const cleanText = String(text || "").replace(/```[\s\S]*?```/g, "Code block omitted from voice output.").trim();
+  if (!cleanText) {
+    if (onEnd) onEnd();
+    return;
+  }
+
+  const utterance = new SpeechSynthesisUtterance(cleanText);
+  utterance.pitch = agent.pitch;
+  utterance.rate = agent.rate;
+
+  const voices = window.speechSynthesis.getVoices();
+  let matchedVoice = voices.find(v => v.lang.startsWith(agent.lang) && (agent.gender === "female" ? /female|zira|samantha|victoria|karen/i.test(v.name) : /male|david|george|daniel|alex/i.test(v.name)));
+  if (!matchedVoice) {
+    matchedVoice = voices.find(v => v.lang.startsWith(agent.lang));
+  }
+  if (!matchedVoice && voices.length > 0) {
+    matchedVoice = voices[0];
+  }
+  if (matchedVoice) utterance.voice = matchedVoice;
+
+  STATE.isSpeaking = true;
+  updateVoiceWaveDisplay(true);
+
+  utterance.onend = () => {
+    STATE.isSpeaking = false;
+    updateVoiceWaveDisplay(false);
+    if (onEnd) onEnd();
+  };
+  utterance.onerror = () => {
+    STATE.isSpeaking = false;
+    updateVoiceWaveDisplay(false);
+    if (onEnd) onEnd();
+  };
+
+  window.speechSynthesis.speak(utterance);
+}
+
+function updateVoiceWaveDisplay(isSpeaking) {
+  $$(".voice-wave-container").forEach(el => {
+    if (isSpeaking) el.classList.add("speaking");
+    else el.classList.remove("speaking");
+  });
+}
+
+function renderAstraAgentsDock() {
+  const dock = $("#astraAgentsDock");
+  if (!dock) return;
+
+  dock.innerHTML = ASTRA_AGENTS.map(a => `
+    <button class="agent-dock-pill ${STATE.activePersona === a.id ? 'active' : ''}" data-agent="${a.id}" title="${a.name}: ${a.role} (${a.voiceTitle})">
+      <span class="agent-dock-avatar" style="border:1px solid ${a.color};">${a.name[0]}</span>
+      <span>${a.name}</span>
+      <span class="voice-wave-container ${STATE.isSpeaking && STATE.activePersona === a.id ? 'speaking' : ''}">
+        <span class="voice-wave-bar" style="background:${a.color};"></span>
+        <span class="voice-wave-bar" style="background:${a.color};"></span>
+        <span class="voice-wave-bar" style="background:${a.color};"></span>
+      </span>
+    </button>
+  `).join("");
+
+  dock.querySelectorAll(".agent-dock-pill").forEach(pill => {
+    pill.addEventListener("click", () => {
+      const targetId = pill.dataset.agent;
+      STATE.activePersona = targetId;
+      localStorage.setItem("zaythar_persona", targetId);
+      const label = $("#activePersonaLabel");
+      if (label) label.textContent = `Persona: ${targetId.toUpperCase()}`;
+      renderAstraAgentsDock();
+      showToast(`Switched to ${targetId.toUpperCase()} with custom voice`);
+      const agent = getAgent(targetId);
+      speakAgentVoice(targetId, agent.greeting.split(".")[0]);
+      if (STATE.activeView === "personas") {
+        const cont = $("#workspaceContent");
+        if (cont) renderPersonasView(cont);
+      }
+    });
+  });
 }
 
 // UI Helper: DOM Query
@@ -181,6 +382,7 @@ function renderActiveView() {
     case "canvas": renderCanvasView(container); break;
     case "memory": renderMemoryView(container); break;
     case "personas": renderPersonasView(container); break;
+    case "artifacts": renderArtifactsView(container); break;
     case "projects": renderProjectsView(container); break;
     case "android": renderAndroidView(container); break;
     case "settings": renderSettingsView(container); break;
@@ -222,8 +424,11 @@ function renderChatView(container) {
               <button class="icon-btn" id="attachFileBtn" title="Attach Context File">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
               </button>
-              <button class="icon-btn" id="quickVoiceBtn" title="Speak Prompt">
+              <button class="icon-btn" id="quickVoiceBtn" title="Speak Prompt via Microphone">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
+              </button>
+              <button class="icon-btn" id="autoSpeakToggleBtn" title="Toggle Auto-Speak Agent Voice (${STATE.autoSpeakVoice ? 'ON' : 'OFF'})" style="color:${STATE.autoSpeakVoice ? '#a855f7' : 'inherit'};">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
               </button>
             </div>
             <button class="btn btn-primary" id="sendMsgBtn">
@@ -231,6 +436,18 @@ function renderChatView(container) {
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
             </button>
           </div>
+        </div>
+
+        <!-- Astra Agent Quick Select Chips -->
+        <div class="composer-chips-row" style="margin-bottom:6px; border-bottom:1px solid rgba(255,255,255,0.05); padding-bottom:6px;">
+          <span style="font-size:11px; color:var(--text-muted); align-self:center;">Agent:</span>
+          <button class="chip agent-chip" data-agent="jarvis">@Jarvis</button>
+          <button class="chip agent-chip" data-agent="friday">@Friday</button>
+          <button class="chip agent-chip" data-agent="omnivex">@Omnivex</button>
+          <button class="chip agent-chip" data-agent="rio">@Rio</button>
+          <button class="chip agent-chip" data-agent="carbon">@Carbon</button>
+          <button class="chip agent-chip" data-agent="neon">@Neon</button>
+          <button class="chip agent-chip" data-agent="argon">@Argon</button>
         </div>
 
         <div class="composer-chips-row">
@@ -264,6 +481,54 @@ function renderChatView(container) {
       chatInput.value = chip.dataset.prompt;
       handleSendMessage();
     });
+  });
+
+
+  // Bind Agent Quick Chips
+  $$(".agent-chip").forEach(chip => {
+    chip.addEventListener("click", () => {
+      const aId = chip.dataset.agent;
+      STATE.activePersona = aId;
+      localStorage.setItem("zaythar_persona", aId);
+      const label = $("#activePersonaLabel");
+      if (label) label.textContent = `Persona: ${aId.toUpperCase()}`;
+      renderAstraAgentsDock();
+      showToast(`Switched active agent to ${aId.toUpperCase()}`);
+      const ag = getAgent(aId);
+      speakAgentVoice(aId, "Agent " + ag.name + " ready.");
+    });
+  });
+
+  // Bind Auto-Speak Toggle
+  $("#autoSpeakToggleBtn")?.addEventListener("click", () => {
+    STATE.autoSpeakVoice = !STATE.autoSpeakVoice;
+    localStorage.setItem("zaythar_autospeak", String(STATE.autoSpeakVoice));
+    const btn = $("#autoSpeakToggleBtn");
+    if (btn) btn.style.color = STATE.autoSpeakVoice ? "#a855f7" : "inherit";
+    showToast(`Agent Auto-Speak Voice ${STATE.autoSpeakVoice ? 'ENABLED' : 'DISABLED'}`);
+  });
+
+  // Bind Quick Voice Mic Button
+  $("#quickVoiceBtn")?.addEventListener("click", () => {
+    if (!("webkitSpeechRecognition" in window || "SpeechRecognition" in window)) {
+      showToast("Speech Recognition not supported in this browser", "error");
+      return;
+    }
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const rec = new SpeechRec();
+    rec.continuous = false;
+    rec.interimResults = false;
+    showToast("Listening... Speak your prompt now");
+    rec.onresult = (e) => {
+      const spoken = e.results[0][0].transcript;
+      const input = $("#chatInput");
+      if (input) {
+        input.value = spoken;
+        handleSendMessage();
+      }
+    };
+    rec.onerror = () => showToast("Microphone capture failed", "error");
+    rec.start();
   });
 
   // Attach File Button
@@ -333,17 +598,34 @@ function renderChatMessages(chat) {
 
   container.innerHTML = chat.messages.map((m) => {
     const roleClass = m.role === "user" ? "user" : "assistant";
+    const agent = getAgent(STATE.activePersona);
+    const bubbleContent = escapeHtml(m.content);
     return `
       <div class="msg-row ${roleClass}">
-        <div class="msg-avatar ${roleClass === "user" ? "user-msg-avatar" : "ai-msg-avatar"}">
-          ${roleClass === "user" ? "U" : "Z"}
+        <div class="msg-avatar ${roleClass === "user" ? "user-msg-avatar" : "ai-msg-avatar"}" style="${roleClass !== "user" ? "border:1px solid " + agent.color + "; color:" + agent.color : ""}">
+          ${roleClass === "user" ? "U" : agent.name[0]}
         </div>
-        <div class="msg-bubble">${escapeHtml(m.content)}</div>
+        <div class="msg-bubble" style="position:relative;">
+          ${bubbleContent}
+          ${roleClass === "assistant" && m.content !== "..." ? `
+            <div style="display:flex; justify-content:flex-end; margin-top:8px; gap:6px;">
+              <button class="icon-btn msg-speak-btn" data-text="${escapeHtml(m.content)}" title="Speak response in ${agent.name} voice" style="font-size:11px; padding:2px 6px; height:auto; opacity:0.8;">
+                🔊 ${agent.name} Voice
+              </button>
+            </div>
+          ` : ""}
+        </div>
       </div>
     `;
   }).join("");
 
   container.scrollTop = container.scrollHeight;
+
+  container.querySelectorAll(".msg-speak-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      speakAgentVoice(STATE.activePersona, btn.dataset.text);
+    });
+  });
 }
 
 async function handleSendMessage() {
@@ -387,6 +669,11 @@ async function handleSendMessage() {
 
   renderChatMessages(currentChat);
   saveChats();
+
+  // If auto-speak enabled, speak the assistant reply in persona voice
+  if (STATE.autoSpeakVoice && aiMsg.content && aiMsg.content !== "...") {
+    speakAgentVoice(STATE.activePersona, aiMsg.content);
+  }
 }
 
 // ==========================================================================
@@ -1310,33 +1597,46 @@ function renderCanvasView(container) {
 // ==========================================================================
 // 11. PERSONAS & GPTS
 // ==========================================================================
-function renderPersonasView(container) {
-  const personas = [
-    { id: "jarvis", name: "JARVIS", role: "Executive Command AI", tag: "FastAPI Core", desc: "Precise, sophisticated assistant that addresses you with utmost respect." },
-    { id: "friday", name: "FRIDAY", role: "Tactical Specialist", tag: "Rapid Ops", desc: "Fast, execution-focused AI designed for coding and rapid triage." },
-    { id: "zaythar", name: "Zaythar Core", role: "Multimodal Nexus", tag: "Full-Spectrum", desc: "Balanced reasoning engine with direct access to all workspace tools." }
-  ];
 
+function renderPersonasView(container) {
   container.innerHTML = `
     <div class="view-container">
       <div class="view-hero">
         <h2>
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--accent-personas)" stroke-width="2"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 1 0-16 0"/></svg>
-          Personas & GPTs
+          GPT-6 Astra AI Agents & Custom Voices
         </h2>
-        <p>Switch between neural personas to tailor response tone, vocabulary, and execution style.</p>
+        <p>7 specialized autonomous AI agents, each equipped with its own distinct cognitive personality, domain mastery, and custom neural voice.</p>
       </div>
 
       <div class="personas-grid">
-        ${personas.map(p => `
-          <div class="card" style="border-color:${STATE.activePersona === p.id ? 'var(--accent-personas)' : 'var(--border-subtle)'};">
-            <span class="nav-pill pill-pink">${p.tag}</span>
-            <h3 style="margin-top:12px; font-size:16px;">${p.name}</h3>
-            <div style="font-size:12px; color:var(--text-muted);">${p.role}</div>
+        ${ASTRA_AGENTS.map(p => `
+          <div class="card" style="border-color:${STATE.activePersona === p.id ? p.color : 'var(--border-subtle)'}; position:relative; overflow:hidden;">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <span class="nav-pill" style="background:rgba(255,255,255,0.06); color:${p.color}; border:1px solid ${p.color};">${p.tag}</span>
+              <span class="voice-wave-container ${STATE.isSpeaking && STATE.activePersona === p.id ? 'speaking' : ''}" style="margin-left:auto;">
+                <span class="voice-wave-bar" style="background:${p.color};"></span>
+                <span class="voice-wave-bar" style="background:${p.color};"></span>
+                <span class="voice-wave-bar" style="background:${p.color};"></span>
+                <span class="voice-wave-bar" style="background:${p.color};"></span>
+              </span>
+            </div>
+            
+            <h3 style="margin-top:12px; font-size:18px; color:${p.color};">${p.name}</h3>
+            <div style="font-size:12px; color:var(--text-muted); font-weight:600;">${p.role}</div>
             <p style="font-size:13px; color:var(--text-secondary); margin-top:8px;">${p.desc}</p>
-            <div style="margin-top:16px;">
-              <button class="btn ${STATE.activePersona === p.id ? 'btn-success' : 'btn-outline'} select-persona-btn" data-id="${p.id}" style="width:100%;">
-                ${STATE.activePersona === p.id ? '✓ Active Persona' : 'Activate Persona'}
+            
+            <div style="margin-top:12px; padding:8px 10px; background:rgba(0,0,0,0.3); border-radius:8px; border:1px solid var(--border-subtle); font-size:12px;">
+              <div style="color:var(--text-muted); font-size:11px; text-transform:uppercase;">Custom Voice Profile</div>
+              <div style="color:#e2e8f0; font-weight:500; margin-top:2px;">🎙 ${p.voiceTitle}</div>
+            </div>
+
+            <div style="margin-top:14px; display:flex; gap:8px;">
+              <button class="btn btn-outline test-voice-btn" data-id="${p.id}" style="flex:1; font-size:12px; padding:6px 8px;">
+                🔊 Listen Voice
+              </button>
+              <button class="btn ${STATE.activePersona === p.id ? 'btn-success' : 'btn-primary'} select-persona-btn" data-id="${p.id}" style="flex:1.4; font-size:12px; padding:6px 8px;">
+                ${STATE.activePersona === p.id ? '✓ Active Agent' : 'Select Agent'}
               </button>
             </div>
           </div>
@@ -1351,10 +1651,264 @@ function renderPersonasView(container) {
       localStorage.setItem("zaythar_persona", STATE.activePersona);
       $("#activePersonaLabel").textContent = `Persona: ${STATE.activePersona.toUpperCase()}`;
       renderPersonasView(container);
-      showToast(`Activated ${STATE.activePersona.toUpperCase()} persona`);
+      renderAstraAgentsDock();
+      showToast(`Activated ${STATE.activePersona.toUpperCase()} persona with custom voice`);
+      const agent = getAgent(STATE.activePersona);
+      speakAgentVoice(STATE.activePersona, agent.greeting);
+    });
+  });
+
+  $$(".test-voice-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const agent = getAgent(btn.dataset.id);
+      showToast(`Speaking as ${agent.name} (${agent.voiceTitle})...`);
+      speakAgentVoice(agent.id, agent.greeting);
     });
   });
 }
+
+
+
+// ==========================================================================
+// 14. ASTRA ARTIFACTS STUDIO (Interactive Sandbox & Live Runner)
+// ==========================================================================
+const ARTIFACT_PRESETS = {
+  hologram: {
+    title: "Astra 3D Hologram Orb",
+    lang: "html",
+    code: `<!DOCTYPE html>
+<html>
+<head>
+<style>
+  body { margin: 0; background: #050508; overflow: hidden; display: flex; align-items: center; justify-content: center; height: 100vh; font-family: sans-serif; }
+  canvas { filter: drop-shadow(0 0 25px rgba(168,85,247,0.4)); }
+  .badge { position: absolute; bottom: 20px; color: #a855f7; font-size: 13px; letter-spacing: 2px; text-transform: uppercase; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="badge">GPT-6 Astra Hologram Core</div>
+<script>
+const c = document.getElementById("c"), ctx = c.getContext("2d");
+let w = c.width = window.innerWidth, h = c.height = window.innerHeight;
+const particles = [];
+for (let i = 0; i < 240; i++) {
+  const theta = Math.acos(Math.random() * 2 - 1);
+  const phi = Math.random() * Math.PI * 2;
+  particles.push({
+    x: 180 * Math.sin(theta) * Math.cos(phi),
+    y: 180 * Math.sin(theta) * Math.sin(phi),
+    z: 180 * Math.cos(theta),
+    color: i % 3 === 0 ? "#00f2fe" : (i % 3 === 1 ? "#a855f7" : "#ec4899")
+  });
+}
+let angleX = 0, angleY = 0;
+window.addEventListener("mousemove", e => {
+  angleY = (e.clientX - w / 2) * 0.005;
+  angleX = (e.clientY - h / 2) * 0.005;
+});
+function loop() {
+  ctx.fillStyle = "rgba(5, 5, 8, 0.25)";
+  ctx.fillRect(0, 0, w, h);
+  angleY += 0.01;
+  const cosY = Math.cos(angleY), sinY = Math.sin(angleY);
+  const cosX = Math.cos(angleX), sinX = Math.sin(angleX);
+  particles.forEach(p => {
+    let x1 = p.x * cosY - p.z * sinY;
+    let z1 = p.z * cosY + p.x * sinY;
+    let y1 = p.y * cosX - z1 * sinX;
+    let z2 = z1 * cosX + p.y * sinX;
+    const scale = 350 / (350 + z2);
+    const px = x1 * scale + w / 2;
+    const py = y1 * scale + h / 2;
+    ctx.beginPath();
+    ctx.arc(px, py, Math.max(0.5, 2.5 * scale), 0, Math.PI * 2);
+    ctx.fillStyle = p.color;
+    ctx.fill();
+  });
+  requestAnimationFrame(loop);
+}
+loop();
+window.onresize = () => { w = c.width = window.innerWidth; h = c.height = window.innerHeight; };
+</script>
+</body>
+</html>`
+  },
+  telemetry: {
+    title: "Multi-Agent Telemetry Matrix",
+    lang: "html",
+    code: `<!DOCTYPE html>
+<html>
+<head>
+<style>
+  body { margin: 0; padding: 24px; background: #07070a; color: #f1f5f9; font-family: ui-monospace, monospace; }
+  h2 { color: #00f2fe; margin-top: 0; font-size: 18px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
+  .box { background: #111118; border: 1px solid #272733; padding: 14px; border-radius: 8px; }
+  .agent-name { font-weight: bold; font-size: 14px; display: flex; justify-content: space-between; }
+  .bar-bg { background: #1f1f2e; height: 6px; border-radius: 3px; margin: 8px 0; overflow: hidden; }
+  .bar { height: 100%; border-radius: 3px; transition: width 0.3s; }
+  .metric { font-size: 12px; color: #94a3b8; }
+</style>
+</head>
+<body>
+<h2>⚡ ZAYTHAR ASTRA MULTI-AGENT TELEMETRY</h2>
+<div class="grid" id="grid"></div>
+<script>
+const agents = [
+  { name: "JARVIS", color: "#00f2fe", role: "Executive Command", load: 24 },
+  { name: "FRIDAY", color: "#ec4899", role: "Tactical Ops", load: 68 },
+  { name: "OMNIVEX", color: "#f59e0b", role: "Web Intelligence", load: 82 },
+  { name: "RIO", color: "#10b981", role: "Creative Strategist", load: 45 },
+  { name: "CARBON", color: "#059669", role: "Security Sentinel", load: 19 },
+  { name: "NEON", color: "#a855f7", role: "UI Shaders", load: 55 },
+  { name: "ARGON", color: "#6366f1", role: "Quantum ML", load: 91 }
+];
+const container = document.getElementById("grid");
+function render() {
+  container.innerHTML = agents.map(a => {
+    const jitter = Math.floor(Math.random() * 6 - 3);
+    const val = Math.min(100, Math.max(10, a.load + jitter));
+    return '<div class="box">' +
+      '<div class="agent-name" style="color:' + a.color + '"><span>' + a.name + '</span><span style="font-size:11px;color:#22c55e;">ONLINE</span></div>' +
+      '<div class="metric">' + a.role + '</div>' +
+      '<div class="bar-bg"><div class="bar" style="width:' + val + '%; background:' + a.color + ';"></div></div>' +
+      '<div class="metric" style="display:flex; justify-content:space-between;"><span>Core Load: ' + val + '%</span><span>Latency: ' + (12 + (val/5)|0) + 'ms</span></div>' +
+    '</div>';
+  }).join("");
+}
+render();
+setInterval(render, 1500);
+</script>
+</body>
+</html>`
+  },
+  matrix: {
+    title: "Quantum Matrix Rain",
+    lang: "html",
+    code: `<!DOCTYPE html>
+<html>
+<head>
+<style>
+  body { margin: 0; background: #000; overflow: hidden; }
+  canvas { display: block; }
+</style>
+</head>
+<body>
+<canvas id="m"></canvas>
+<script>
+const c = document.getElementById("m"), ctx = c.getContext("2d");
+let w = c.width = window.innerWidth, h = c.height = window.innerHeight;
+const cols = Math.floor(w / 20) + 1, ypos = Array(cols).fill(0);
+function matrix() {
+  ctx.fillStyle = "rgba(0, 0, 0, 0.06)";
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = "#00f2fe";
+  ctx.font = "14pt monospace";
+  ypos.forEach((y, i) => {
+    const text = String.fromCharCode(Math.random() * 128);
+    const x = i * 20;
+    ctx.fillText(text, x, y);
+    if (y > 100 + Math.random() * 10000) ypos[i] = 0;
+    else ypos[i] = y + 20;
+  });
+}
+setInterval(matrix, 40);
+window.onresize = () => { w = c.width = window.innerWidth; h = c.height = window.innerHeight; };
+</script>
+</body>
+</html>`
+  }
+};
+
+function renderArtifactsView(container) {
+  const currentPreset = ARTIFACT_PRESETS[STATE.activeArtifactPreset] || ARTIFACT_PRESETS.hologram;
+
+  container.innerHTML = `
+    <div class="view-container artifact-view-layout">
+      <div class="artifact-header-bar">
+        <div>
+          <h2 style="font-size:18px; margin:0; display:flex; align-items:center; gap:8px;">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--accent-artifacts)" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+            GPT-6 Astra Artifacts Studio
+          </h2>
+          <div style="font-size:12px; color:var(--text-muted); margin-top:3px;">Live Sandbox, Code Runner & Interactive Web Previews</div>
+        </div>
+
+        <div class="artifact-presets-row">
+          <span style="font-size:12px; color:var(--text-muted); margin-right:4px;">Presets:</span>
+          ${Object.keys(ARTIFACT_PRESETS).map(key => `
+            <button class="artifact-preset-chip ${STATE.activeArtifactPreset === key ? 'active' : ''}" data-key="${key}">
+              ${ARTIFACT_PRESETS[key].title}
+            </button>
+          `).join("")}
+        </div>
+
+        <div style="display:flex; gap:8px;">
+          <button class="btn btn-primary" id="runArtifactBtn" style="font-size:12px; padding:6px 14px;">
+            ▶ Run Artifact
+          </button>
+          <button class="btn btn-outline" id="copyArtifactBtn" style="font-size:12px; padding:6px 12px;">
+            Copy Code
+          </button>
+        </div>
+      </div>
+
+      <div class="artifact-workspace-grid">
+        <!-- CODE EDITOR PANEL -->
+        <div class="artifact-panel">
+          <div class="artifact-panel-header">
+            <span>SOURCE CODE (HTML/CSS/JS)</span>
+            <span style="font-size:11px; color:#a855f7;">LIVE EDITABLE</span>
+          </div>
+          <textarea class="artifact-code-editor" id="artifactCodeEditor" spellcheck="false">${escapeHtml(currentPreset.code)}</textarea>
+        </div>
+
+        <!-- LIVE SANDBOX PREVIEW PANEL -->
+        <div class="artifact-panel">
+          <div class="artifact-panel-header">
+            <span>INTERACTIVE PREVIEW</span>
+            <span style="font-size:11px; color:#22c55e;">● SANDBOX ACTIVE</span>
+          </div>
+          <iframe class="artifact-sandbox-iframe" id="artifactSandboxIframe" sandbox="allow-scripts"></iframe>
+        </div>
+      </div>
+    </div>
+  `;
+
+  // Bind Preset Click
+  $$(".artifact-preset-chip").forEach(chip => {
+    chip.addEventListener("click", () => {
+      STATE.activeArtifactPreset = chip.dataset.key;
+      renderArtifactsView(container);
+    });
+  });
+
+  const editor = $("#artifactCodeEditor");
+  const iframe = $("#artifactSandboxIframe");
+  const runBtn = $("#runArtifactBtn");
+  const copyBtn = $("#copyArtifactBtn");
+
+  function executeSandbox() {
+    if (!iframe || !editor) return;
+    iframe.srcdoc = editor.value;
+  }
+
+  // Auto execute initial
+  executeSandbox();
+
+  runBtn.addEventListener("click", () => {
+    executeSandbox();
+    showToast("Artifact executed in sandbox");
+  });
+
+  copyBtn.addEventListener("click", () => {
+    navigator.clipboard.writeText(editor.value).then(() => {
+      showToast("Artifact code copied to clipboard!");
+    });
+  });
+}
+
 
 // ==========================================================================
 // 12. PROJECTS HUB
@@ -1669,6 +2223,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // Init
   renderHistoryList();
+  renderAstraAgentsDock();
   switchView(STATE.activeView);
   checkBackendHealth();
   setInterval(checkBackendHealth, 10000);

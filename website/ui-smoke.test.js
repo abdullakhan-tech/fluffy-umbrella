@@ -95,3 +95,24 @@ test("notification bell opens real diagnostics and supports close and refresh", 
   assert.ok(js.includes("backendLastChecked"));
   assert.ok(js.includes("backendLastError"));
 });
+
+test("7 Astra AI agents are defined with custom voice profiles and greetings", () => {
+  for (const agent of ["jarvis", "friday", "omnivex", "rio", "carbon", "neon", "argon"]) {
+    assert.ok(js.includes('id: "' + agent + '"'), "missing agent definition: " + agent);
+  }
+  assert.ok(js.includes("speakAgentVoice"));
+  assert.ok(js.includes("voiceTitle"));
+});
+
+test("artifacts view route and sandbox runner exist", () => {
+  assert.ok(html.includes('data-view="artifacts"'));
+  assert.ok(js.includes('case "artifacts": renderArtifactsView(container)'));
+  assert.ok(js.includes("function renderArtifactsView(container)"));
+  assert.ok(js.includes("ARTIFACT_PRESETS"));
+});
+
+test("topbar contains Astra Agents dock for quick switching", () => {
+  assert.ok(html.includes('id="astraAgentsDock"'));
+  assert.ok(js.includes("renderAstraAgentsDock"));
+  assert.ok(css.includes(".astra-agents-dock"));
+});
