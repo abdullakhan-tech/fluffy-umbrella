@@ -412,6 +412,8 @@ private fun ArtifactWebPreview(
                 settings.allowContentAccess = false
                 settings.allowFileAccessFromFileURLs = false
                 settings.allowUniversalAccessFromFileURLs = false
+                settings.blockNetworkLoads = true
+                settings.saveFormData = false
                 settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 settings.javaScriptCanOpenWindowsAutomatically = false
                 settings.setSupportMultipleWindows(false)
@@ -440,7 +442,7 @@ private fun ArtifactWebPreview(
 }
 
 private fun applyArtifactPreviewPolicy(rawHtml: String): String {
-    val policy = """<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:; connect-src 'none'; media-src data: blob:;">"""
+    val policy = """<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:; connect-src 'none'; media-src data: blob:; frame-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none';">"""
     val head = Regex("<head[^>]*>", RegexOption.IGNORE_CASE)
     val match = head.find(rawHtml)
     return if (match != null) {
