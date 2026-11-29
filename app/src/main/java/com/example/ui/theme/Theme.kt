@@ -63,7 +63,8 @@ val AccentSwatches = listOf(
     0xFF39D9DBL to "Cyan",
     0xFF2ED573L to "Emerald",
     0xFFE6B84CL to "Amber",
-    0xFF8DA4FFL to "Cobalt"
+    0xFF8DA4FFL to "Cobalt",
+    0xFF8B5CF6L to "Astra"
 )
 
 data class CyberExtraColors(
