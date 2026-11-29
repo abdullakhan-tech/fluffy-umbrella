@@ -12,7 +12,7 @@ def make_response(url: str, payload: dict) -> httpx.Response:
     return httpx.Response(200, json=payload, request=httpx.Request("POST", url))
 
 
-@pytest.mark.asyncio
+@pytest.mark.anyio
 async def test_openai_astra_uses_responses_api_and_reasoning_effort(monkeypatch):
     service = AIService()
     captured = {}
@@ -54,7 +54,7 @@ async def test_openai_astra_uses_responses_api_and_reasoning_effort(monkeypatch)
     assert "temperature" not in payload
 
 
-@pytest.mark.asyncio
+@pytest.mark.anyio
 async def test_claude_opus_uses_messages_api_adaptive_thinking(monkeypatch):
     service = AIService()
     captured = {}
@@ -100,7 +100,7 @@ async def test_claude_opus_uses_messages_api_adaptive_thinking(monkeypatch):
     assert payload["max_tokens"] >= 25_000
 
 
-@pytest.mark.asyncio
+@pytest.mark.anyio
 async def test_explicit_unconfigured_provider_is_not_replaced_by_local_fallback(monkeypatch):
     service = AIService()
     monkeypatch.setattr(settings, "openai_api_key", "")
