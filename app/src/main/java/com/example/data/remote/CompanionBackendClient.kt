@@ -20,7 +20,7 @@ import java.net.URL
 
 private const val TAG = "CompanionBackendClient"
 private const val CONNECT_TIMEOUT_MS = 6000
-private const val READ_TIMEOUT_MS = 30000
+private const val READ_TIMEOUT_MS = 180000
 
 data class CompanionHealth(
     val status: String,
@@ -155,7 +155,8 @@ class CompanionBackendClient(
         temperature: Float = 0.7f,
         sessionId: String? = null,
         persona: String? = null,
-        honorific: String? = null
+        honorific: String? = null,
+        reasoningEffort: String = "high"
     ): Result<CompanionChatResponse> = withContext(Dispatchers.IO) {
         runCatching {
             val targetUrl = "${normalizeUrl(baseUrl)}/api/v1/chat"
@@ -185,6 +186,7 @@ class CompanionBackendClient(
                 if (!sessionId.isNullOrBlank()) put("session_id", sessionId)
                 if (!persona.isNullOrBlank()) put("persona", persona)
                 if (!honorific.isNullOrBlank()) put("honorific", honorific)
+                put("reasoning_effort", reasoningEffort)
             }
 
             try {
@@ -215,7 +217,9 @@ class CompanionBackendClient(
         model: String? = null,
         temperature: Float = 0.7f,
         persona: String? = null,
-        honorific: String? = null
+        honorific: String? = null,
+        sessionId: String? = null,
+        reasoningEffort: String = "high"
     ): Flow<String> = flow {
         val targetUrl = "${normalizeUrl(baseUrl)}/api/v1/chat/stream"
         val conn = (URL(targetUrl).openConnection() as HttpURLConnection).apply {
@@ -243,6 +247,8 @@ class CompanionBackendClient(
             put("temperature", temperature.toDouble())
             if (!persona.isNullOrBlank()) put("persona", persona)
             if (!honorific.isNullOrBlank()) put("honorific", honorific)
+            if (!sessionId.isNullOrBlank()) put("session_id", sessionId)
+            put("reasoning_effort", reasoningEffort)
         }
 
         try {

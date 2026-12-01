@@ -180,6 +180,7 @@ internal object ZaytharSystemPrompts {
         ProviderRoute.NEON -> listOf("gemini-4-neon", "gemini-3.8-flash", "gemini-3.5-flash-lite")
         ProviderRoute.FLASH_LITE_31 -> listOf("gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-3.8-flash")
         ProviderRoute.PYTHON_COMPANION -> listOf("companion-server")
+        ProviderRoute.OPENAI_ASTRA, ProviderRoute.CLAUDE_OPUS, ProviderRoute.CLAUDE_SONNET -> emptyList()
     }
 
     /**
@@ -206,7 +207,10 @@ internal object ZaytharSystemPrompts {
     }
 
     fun candidateModelsForWorkspace(routeId: String): List<String> {
-        val preferred = ProviderRoute.fromId(routeId).modelName
+        val route = ProviderRoute.fromId(routeId)
+        // Workspace tools (Brain, image and code studio) currently use Firebase AI Logic.
+        // External OpenAI/Claude routes are used by text chat through the companion backend.
+        val preferred = route.takeIf { it.companionProvider == null }?.modelName ?: "gemini-3.8-flash"
         return listOf(preferred, "gemini-3.8-flash", "gemini-3.5-flash-lite").distinct()
     }
 }

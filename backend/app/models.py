@@ -49,7 +49,8 @@ class ChatRequest(StrictInputModel):
     provider: Optional[str] = Field(default="auto", description="Preferred AI provider")
     model: Optional[str] = Field(default=None, max_length=60, pattern=r"^[A-Za-z0-9._:-]+$", description="Specific model override")
     temperature: float = Field(default=0.7, ge=0.0, le=2.0, description="Sampling temperature")
-    max_tokens: int = Field(default=1024, ge=1, le=4096, description="Maximum tokens")
+    max_tokens: int = Field(default=4096, ge=1, le=16384, description="Visible response token budget; reasoning models may reserve additional internal tokens")
+    reasoning_effort: str = Field(default="high", pattern=r"^(low|medium|high|xhigh|max)$", description="Reasoning depth supported by the selected provider")
     session_id: Optional[str] = Field(default=None, max_length=100, pattern=r"^[A-Za-z0-9_-]+$", description="Optional session identifier for history")
     persona: Optional[str] = Field(default="jarvis", max_length=50, description="Persona to adopt (jarvis, friday, zaythar)")
     honorific: Optional[str] = Field(default="Sir", max_length=50, description="User honorific for Jarvis/Friday")
@@ -110,6 +111,7 @@ class SessionChatRequest(StrictInputModel):
     provider: Optional[str] = Field(default="auto", description="Preferred AI provider")
     model: Optional[str] = Field(default=None, max_length=60, description="Specific model override")
     temperature: float = Field(default=0.7, ge=0.0, le=2.0, description="Sampling temperature")
+    reasoning_effort: str = Field(default="high", pattern=r"^(low|medium|high|xhigh|max)$", description="Reasoning depth supported by the selected provider")
     persona: Optional[str] = Field(default="jarvis", max_length=50, description="Persona to adopt")
     honorific: Optional[str] = Field(default="Sir", max_length=50, description="User honorific")
 

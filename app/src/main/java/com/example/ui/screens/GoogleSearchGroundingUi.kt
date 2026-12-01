@@ -53,7 +53,7 @@ internal fun openGroundedExternalUrl(
         return
     }
     runCatching {
-        context.startActivity(
+        context.applicationContext.startActivity(
             Intent(Intent.ACTION_VIEW, trimmed.toUri()).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }

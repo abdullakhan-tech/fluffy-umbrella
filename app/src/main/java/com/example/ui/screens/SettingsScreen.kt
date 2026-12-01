@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -162,9 +163,27 @@ fun SettingsScreen(
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))
-                    CyberToggleRow("Deep thinking mode (show reasoning)", prefs.thinkingEnabled, { c ->
+                    CyberToggleRow("Deep thinking mode (provider effort control)", prefs.thinkingEnabled, { c ->
                         onUpdatePrefs { it.copy(thinkingEnabled = c) }
                     }, testTag = "thinking_mode_settings_switch")
+                    CyberToggleRow("Use secure companion backend for GPT / Claude / auto routing", prefs.useCompanionBackend, { c ->
+                        onUpdatePrefs { it.copy(useCompanionBackend = c) }
+                    }, testTag = "companion_backend_settings_switch")
+                    OutlinedTextField(
+                        value = prefs.companionBackendUrl,
+                        onValueChange = { value ->
+                            if (value.length <= 512) onUpdatePrefs { it.copy(companionBackendUrl = value.trim()) }
+                        },
+                        label = { Text("COMPANION BACKEND HTTPS URL") },
+                        placeholder = { Text("https://your-backend.example.com") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("companion_backend_url_input")
+                    )
+                    Text(
+                        text = "OpenAI and Claude keys belong in the deployed server environment, never on this phone. Release builds require HTTPS; use localhost/10.0.2.2 only for debug testing.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     CyberToggleRow("Auto-mirror language (Urdu / Roman Urdu / Multi)", prefs.autoMirrorLanguage, { c ->
                         onUpdatePrefs { it.copy(autoMirrorLanguage = c) }
                     }, testTag = "auto_mirror_language_switch")

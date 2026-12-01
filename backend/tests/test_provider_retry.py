@@ -149,9 +149,9 @@ def test_retry_after_is_clamped_to_configured_maximum(monkeypatch):
     [
         (
             "_call_openai",
-            {"choices": [{"message": {"content": "openai reply"}}]},
+            {"status": "completed", "output_text": "openai reply", "output": []},
             "openai",
-            {"temperature": 0.2, "max_tokens": 32},
+            {"max_tokens": 32, "reasoning_effort": "high"},
         ),
         (
             "_call_gemini",

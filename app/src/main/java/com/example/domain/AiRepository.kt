@@ -3,6 +3,7 @@ package com.example.domain
 import android.graphics.Bitmap
 import android.util.Log
 import com.example.data.local.ZaytharPreferences
+import com.example.data.remote.CompanionChatMessage
 import com.example.data.remote.FirestorePluginConfig
 import com.example.data.remote.FirestoreRepository
 import com.example.data.remote.FirestoreSessionAndBrainStore
@@ -411,6 +412,79 @@ class AiRepository(
         mode = mode,
         prefs = prefs
     )
+
+    suspend fun generateInteractiveArtifact(
+        rawPrompt: String,
+        prefs: ZaytharPreferences
+    ): String {
+        val prompt = rawPrompt.trim()
+        require(prompt.isNotEmpty() && prompt.length <= 4000) {
+            "Describe the artifact in 1 to 4,000 characters."
+        }
+
+        val route = ProviderRoute.fromId(prefs.selectedProviderRoute)
+        val useCompanion = prefs.useCompanionBackend || route.companionProvider != null
+        val rawHtml = if (useCompanion) {
+            val effort = when {
+                !prefs.thinkingEnabled -> "low"
+                prefs.cognitiveCapacity >= 95f -> "max"
+                prefs.cognitiveCapacity >= 85f -> "xhigh"
+                prefs.cognitiveCapacity >= 65f -> "high"
+                else -> "medium"
+            }
+            val provider = route.companionProvider ?: "auto"
+            val model = route.takeIf {
+                it.companionProvider != null && it != ProviderRoute.PYTHON_COMPANION
+            }?.modelName
+            val artifactBrief = buildString {
+                append(
+                    "Build a polished interactive web artifact from this brief. Return only a complete HTML5 document " +
+                        "starting with <!doctype html> and ending with </html>. Inline all CSS and JavaScript. " +
+                        "Use semantic accessible controls and make every button/form actually work locally. " +
+                        "No Markdown fences, explanation, external dependencies, external network requests, remote assets, " +
+                        "CDNs, analytics, tracking, iframes, or backend claims. Use local sample data only. " +
+                        "Never access device files, cookies, passwords, or credentials. Limit output to 60,000 characters.\n\n"
+                )
+                append("USER BRIEF:\n$prompt")
+            }
+            val result = CompanionAiBridge.client.sendChatMessage(
+                baseUrl = prefs.companionBackendUrl,
+                messages = listOf(CompanionChatMessage(role = "user", content = artifactBrief)),
+                provider = provider,
+                model = model,
+                temperature = 0.22f,
+                persona = prefs.selectedPersona,
+                honorific = prefs.honorific,
+                reasoningEffort = effort
+            ).getOrThrow()
+            result.reply
+        } else {
+            workspaceCapabilities.generateInteractiveArtifact(prompt, prefs)
+        }
+
+        return normalizeInteractiveArtifact(rawHtml)
+    }
+
+    private fun normalizeInteractiveArtifact(raw: String): String {
+        val withoutFence = raw.trim()
+            .replace(Regex("^\uFEFF"), "")
+            .replace(Regex("^\\s*```(?:html|htm)?\\s*", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("\\s*```\\s*$"), "")
+            .trim()
+        val start = Regex("<!doctype\\s+html|<html\\b", RegexOption.IGNORE_CASE)
+            .find(withoutFence)?.range?.first
+            ?: throw IllegalStateException("The model did not return a complete HTML document.")
+        val document = withoutFence.substring(start)
+        val end = document.lastIndexOf("</html>", ignoreCase = true)
+        if (end < 0) {
+            throw IllegalStateException("The generated HTML document is incomplete (missing </html>).")
+        }
+        val html = document.substring(0, end + "</html>".length).trim()
+        require(html.length <= 60_000) {
+            "Generated artifact is larger than the 60,000 character editor limit. Ask for a smaller version."
+        }
+        return html
+    }
 
     fun streamCodeCopilot(
         task: String,
