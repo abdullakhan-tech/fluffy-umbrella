@@ -108,7 +108,8 @@ tasks.register("verifyPlayReleaseSigning") {
                     "ANDROID_UPLOAD_KEY_PASSWORD through a protected environment."
             )
         }
-        if (uploadKeystoreFile?.isFile != true || uploadKeystoreFile.length() == 0L) {
+        val configuredKeystore = uploadKeystoreFile
+        if (configuredKeystore == null || !configuredKeystore.isFile || configuredKeystore.length() == 0L) {
             throw GradleException("ANDROID_UPLOAD_KEYSTORE_PATH does not point to a readable keystore file.")
         }
     }
