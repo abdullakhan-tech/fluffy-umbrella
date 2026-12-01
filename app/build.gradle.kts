@@ -16,7 +16,11 @@ if (!googleServicesJson.exists() && googleServicesExample.exists()) {
 
 android {
     namespace = "com.example"
-    compileSdk = 36
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         applicationId = "com.aistudio.zaythar.zxtmkr"
@@ -60,6 +64,10 @@ tasks.withType<Test> {
         "skipFirebaseTests",
         System.getProperty("skipFirebaseTests") ?: System.getenv("SKIP_FIREBASE_TESTS") ?: "false"
     )
+    val containerM2 = file("/home/appuser/.m2/repository")
+    if (containerM2.exists() && System.getProperty("user.home") == "/root") {
+        systemProperty("maven.repo.local", containerM2.absolutePath)
+    }
     testLogging {
         events("passed", "failed", "skipped")
     }
@@ -95,7 +103,8 @@ dependencies {
     implementation(libs.firebase.ai)
     implementation(libs.firebase.firestore)
     implementation(libs.firebase.auth)
-    implementation(libs.firebase.appcheck.recaptcha)
+    implementation(libs.firebase.functions)
+    implementation(libs.firebase.appcheck.playintegrity)
     implementation(libs.firebase.appcheck.debug)
 
     implementation(libs.androidx.credentials)

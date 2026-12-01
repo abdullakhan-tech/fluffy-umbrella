@@ -1,7 +1,8 @@
 package com.example.ui.screens
 
 import android.content.Intent
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -9,19 +10,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.core.net.toUri
-import com.example.ui.theme.LocalCyberColors
 import com.mikepenz.markdown.m3.Markdown
-import com.mikepenz.markdown.m3.markdownColor
-import com.mikepenz.markdown.m3.markdownTypography
 
 /**
- * Renders formatted Markdown for AI assistant message bubbles using
- * Mike Penz's Multiplatform Markdown Renderer styled to match Zaythar's
- * Light, Dark, and System Default Material 3 themes.
+ * Renders formatted Markdown for AI assistant message bubbles.
+ *
+ * Keeps the caller's layout and test semantics on a stable Compose
+ * container rather than relying on the Markdown renderer to forward them.
+ * External links are restricted to HTTP(S).
  */
 @Composable
 internal fun AiMarkdownContent(
@@ -30,9 +29,6 @@ internal fun AiMarkdownContent(
     onToast: ((String) -> Unit)? = null
 ) {
     val context = LocalContext.current
-    val cyber = LocalCyberColors.current
-    val colors = MaterialTheme.colorScheme
-    val typo = MaterialTheme.typography
 
     val safeUriHandler = remember(context, onToast) {
         object : UriHandler {
@@ -56,40 +52,23 @@ internal fun AiMarkdownContent(
         }
     }
 
-    val mdColors = markdownColor(
-        text = colors.onSurface,
-        codeText = colors.onSurface,
-        inlineCodeText = if (cyber.isDark) cyber.accentSoft else colors.primary,
-        linkText = cyber.cyberGreen,
-        codeBackground = if (cyber.isDark) colors.background else colors.surfaceVariant,
-        inlineCodeBackground = colors.surfaceVariant,
-        dividerColor = colors.outline
-    )
-
-    val mdTypography = markdownTypography(
-        h1 = typo.headlineSmall,
-        h2 = typo.titleLarge,
-        h3 = typo.titleMedium,
-        h4 = typo.titleSmall,
-        h5 = typo.labelLarge,
-        h6 = typo.labelLarge,
-        text = typo.bodyMedium,
-        paragraph = typo.bodyMedium,
-        code = typo.bodySmall.copy(fontFamily = FontFamily.Monospace),
-        inlineCode = typo.bodySmall.copy(fontFamily = FontFamily.Monospace),
-        quote = typo.bodyMedium.copy(fontStyle = FontStyle.Italic),
-        ordered = typo.bodyMedium,
-        bullet = typo.bodyMedium,
-        list = typo.bodyMedium,
-        link = typo.bodyMedium.copy(textDecoration = TextDecoration.Underline)
-    )
-
     CompositionLocalProvider(LocalUriHandler provides safeUriHandler) {
-        Markdown(
-            content = markdown,
-            colors = mdColors,
-            typography = mdTypography,
-            modifier = modifier
-        )
+        Box(modifier = modifier.semantics(mergeDescendants = true) { contentDescription = markdown.toAccessibleMarkdownText() }) {
+            Markdown(
+                content = markdown,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 }
+
+
+private fun String.toAccessibleMarkdownText(): String = lines().map { line ->
+    line.trim()
+        .replace(Regex("^#{1,6}\\s*"), "")
+        .replace(Regex("^[-*+]\\s+"), "")
+        .replace(Regex("^\\d+[.)]\\s+"), "")
+        .replace(Regex("^```[a-zA-Z0-9_-]*$"), "")
+        .replace(Regex("`([^`]+)`"), "$1")
+        .replace(Regex("\\*\\*(.*?)\\*\\*"), "$1")
+}.filter { it.isNotBlank() }.joinToString(" ").replace(Regex("\\s+"), " ").trim()

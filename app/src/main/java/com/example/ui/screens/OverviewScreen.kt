@@ -75,6 +75,7 @@ fun OverviewScreen(
     onNavigate: (String) -> Unit,
     ragCorpusCount: Int = 0
 ) {
+    val cyber = LocalCyberColors.current
     val activeRoute = ProviderRoute.fromId(prefs.selectedProviderRoute)
     val uptimeLabel = if (uptimeSeconds < 60) "${uptimeSeconds}s" else "${uptimeSeconds / 60}m ${uptimeSeconds % 60}s"
     val uptimeProgress = (uptimeSeconds / 3600f).coerceIn(0.05f, 1f)
@@ -83,13 +84,15 @@ fun OverviewScreen(
     val deckModules = listOf(
         CommandDeckModule("engine_hub", "AI Engine Nexus", "Smart Router & live suite runner", Icons.Rounded.PrecisionManufacturing, "deck_engines"),
         CommandDeckModule("assistant", "AI Assistant", "Multi-thread chat, Search & Maps", Icons.Rounded.ChatBubbleOutline, "deck_assistant"),
-        CommandDeckModule("voice_audio", "Voice & Audio", "Gemini 3.8 Live & Transcribe", Icons.Rounded.GraphicEq, "deck_voice_audio"),
+        CommandDeckModule("voice_audio", "Voice & Audio", "Device speech input & transcription", Icons.Rounded.GraphicEq, "deck_voice_audio"),
         CommandDeckModule("brain", "AI Brain", "RAG-grounded neural reasoning", Icons.Rounded.PsychologyAlt, "deck_brain"),
         CommandDeckModule("camera_eyes", "Camera Eyes", "Live multimodal photo vision", Icons.Rounded.CameraAlt, "deck_camera_eyes"),
         CommandDeckModule("plugins", "Plugin Plug Hub", "Extensible tools & directives", Icons.Rounded.Extension, "deck_plugins"),
         CommandDeckModule("code", "Code Copilot", "Principal engineering & audits", Icons.Rounded.Code, "deck_code"),
         CommandDeckModule("collaboration", "Collaboration Nexus", "Multi-agent specialist swarm", Icons.Rounded.Hub, "deck_collaboration"),
-        CommandDeckModule("studio", "Media Studio", "Nano Banana 2.1 AI image gen", Icons.Rounded.AutoAwesome, "deck_studio"),
+        CommandDeckModule("ai_agents_office", "Zaythar AI Office", "3D executive room · specialist agent team", Icons.Rounded.Hub, "deck_ai_agents_office"),
+        CommandDeckModule("artifacts", "AI Artifacts Studio", "Build, edit, preview & export interactive apps", Icons.Rounded.AutoAwesome, "deck_artifacts"),
+        CommandDeckModule("studio", "Media Studio", "Image workspace · provider availability varies", Icons.Rounded.AutoAwesome, "deck_studio"),
         CommandDeckModule("knowledge", "Knowledge Base", "Hybrid BM25 + Graph RAG", Icons.Rounded.Memory, "deck_knowledge"),
         CommandDeckModule("settingsPanel", "AI Core Settings", "Processing & visual tuning", Icons.Rounded.Tune, "deck_settings")
     )
@@ -99,6 +102,50 @@ fun OverviewScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        item {
+            ZaytharHeroWelcomeBanner(onNavigate = onNavigate)
+        }
+
+        item {
+            VoiceChatBottomBar(onOpenVoiceChat = { onNavigate("voice_audio") })
+        }
+
+        item {
+            CyberCard(modifier = Modifier.fillMaxWidth(), highlighted = true) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    CyberIconBadge(
+                        icon = Icons.Rounded.Hub,
+                        contentDescription = "Zaythar AI Office",
+                        sizeDp = 52.dp,
+                        iconSizeDp = 26.dp
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "ZAYTHAR AI OFFICE",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = cyber.accentSoft
+                        )
+                        Text(
+                            text = "Open the 3D command room and meet your specialist agent team.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                CyberActionButton(
+                    text = "OPEN ZAYTHAR AI OFFICE",
+                    onClick = { onNavigate("ai_agents_office") },
+                    modifier = Modifier.fillMaxWidth(),
+                    testTag = "zaythar_ai_office_button"
+                )
+            }
+        }
+
         item {
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                 val wide = maxWidth >= 720.dp

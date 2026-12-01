@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import math
 import re
 from typing import AsyncGenerator, List, Optional
 import httpx
@@ -23,23 +24,70 @@ from app.services.agent_tools import (
     execute_text_summarizer,
     execute_think_tool,
 )
-from app.services.memory_service import memory_service
+from app.services.codebase_analysis import analyze_source
 from app.services.persona_service import persona_service
 from app.services.security_service import security_scanner
 from app.services.session_service import session_manager
 
 logger = logging.getLogger(__name__)
 
+RETRYABLE_PROVIDER_STATUS_CODES = frozenset({408, 425, 429, 500, 502, 503, 504})
+SUPPORTED_PROVIDERS = ("openai", "anthropic", "gemini", "ollama")
+
+
+class ProviderNotConfiguredError(RuntimeError):
+    """Raised when a user explicitly selects a provider without server credentials."""
+
 
 class AIService:
     """Manages AI provider routing with server-side secret isolation, personas, and memory."""
 
     def __init__(self):
-        self.client = httpx.AsyncClient(timeout=30.0)
+        self.client = httpx.AsyncClient(timeout=httpx.Timeout(150.0, connect=10.0))
 
     async def close(self):
         """Closes the underlying HTTP client session."""
         await self.client.aclose()
+
+    @staticmethod
+    def _retry_after_seconds(value: Optional[str]) -> float:
+        """Parse a numeric Retry-After value; HTTP-date values use normal backoff."""
+        if value is None:
+            return 0.0
+        try:
+            seconds = float(value.strip())
+        except (TypeError, ValueError):
+            return 0.0
+        return max(0.0, seconds) if math.isfinite(seconds) else 0.0
+
+    async def _post_with_retry(self, url: str, **kwargs) -> httpx.Response:
+        """Retry only transient provider failures with a small, bounded backoff."""
+        attempts = max(1, min(int(settings.provider_max_attempts), 3))
+        base_delay = max(0.0, float(settings.provider_retry_base_seconds))
+        max_delay = max(0.0, float(settings.provider_retry_max_seconds))
+
+        for attempt in range(attempts):
+            retry_after = 0.0
+            try:
+                response = await self.client.post(url, **kwargs)
+            except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout):
+                if attempt + 1 >= attempts:
+                    raise
+            else:
+                if (
+                    response.status_code not in RETRYABLE_PROVIDER_STATUS_CODES
+                    or attempt + 1 >= attempts
+                ):
+                    return response
+                retry_after = self._retry_after_seconds(response.headers.get("Retry-After"))
+                await response.aclose()
+
+            exponential_delay = base_delay * (2 ** attempt)
+            delay = min(max_delay, max(exponential_delay, min(retry_after, max_delay)))
+            if delay > 0:
+                await asyncio.sleep(delay)
+
+        raise RuntimeError("Provider retry attempts exhausted")
 
     async def _prepare_messages(
         self,
@@ -51,11 +99,12 @@ class AIService:
         """Injects persona prompt and relevant remembered facts into the system message."""
         has_system = any(m.role == ChatRole.SYSTEM for m in messages)
         if not has_system:
-            remembered_facts = await memory_service.get_relevant_facts(user_query)
+            # Shared memory is intentionally not injected into authenticated sessions.
+            # Re-enable only after the memory store is UID-scoped.
             system_prompt = persona_service.build_system_prompt(
                 persona_type=persona,
                 honorific=honorific,
-                remembered_facts=remembered_facts,
+                remembered_facts=[],
             )
             return [ChatMessage(role=ChatRole.SYSTEM, content=system_prompt)] + list(messages)
         return list(messages)
@@ -68,10 +117,12 @@ class AIService:
         temperature: float = 0.7,
         max_tokens: int = 1024,
         session_id: Optional[str] = None,
+        owner_id: Optional[str] = None,
         persona: Optional[str] = "jarvis",
         honorific: Optional[str] = "Sir",
+        reasoning_effort: str = "high",
     ) -> ChatResponse:
-        """Routes chat requests to configured provider or safe local engine with guardrails & memory."""
+        """Routes chat requests to configured providers without silently changing an explicit selection."""
         # Find latest user prompt
         raw_user_msg = next(
             (m.content for m in reversed(messages) if m.role == ChatRole.USER), ""
@@ -96,54 +147,73 @@ class AIService:
             user_query=sanitized_user_msg,
         )
 
+        requested_provider = (preferred_provider or settings.default_ai_provider or "auto").strip().lower()
+        if requested_provider == "fallback":
+            requested_provider = "auto"
+        if requested_provider != "auto" and requested_provider not in SUPPORTED_PROVIDERS:
+            raise ValueError("Unsupported AI provider.")
+
+        configured = {
+            "openai": bool(settings.openai_api_key.strip()),
+            "anthropic": bool(settings.anthropic_api_key.strip()),
+            "gemini": bool(settings.gemini_api_key.strip()),
+            "ollama": bool(settings.ollama_base_url.strip()),
+        }
+        if requested_provider == "auto":
+            default_provider = settings.default_ai_provider.strip().lower()
+            ordered = ([default_provider] if default_provider in SUPPORTED_PROVIDERS else []) + list(SUPPORTED_PROVIDERS)
+            candidates = list(dict.fromkeys(p for p in ordered if configured[p]))
+        else:
+            if not configured[requested_provider]:
+                raise ProviderNotConfiguredError(
+                    f"The selected {requested_provider} provider is not configured on the companion server."
+                )
+            candidates = [requested_provider]
+
         response: Optional[ChatResponse] = None
-
-        # 2. Check OpenAI provider
-        if (
-            preferred_provider in ("auto", "openai")
-            and settings.openai_api_key.strip()
-        ):
+        last_provider_error: Optional[Exception] = None
+        for provider in candidates:
             try:
-                response = await self._call_openai(
-                    messages=effective_messages,
-                    model=model_override or "gpt-4o-mini",
-                    temperature=temperature,
-                    max_tokens=max_tokens,
-                )
-            except Exception as e:
-                logger.error("OpenAI dispatch failed (redacted error): %s", type(e).__name__)
+                if provider == "openai":
+                    response = await self._call_openai(
+                        messages=effective_messages,
+                        model=model_override or settings.openai_default_model,
+                        max_tokens=max_tokens,
+                        reasoning_effort=reasoning_effort,
+                    )
+                elif provider == "anthropic":
+                    response = await self._call_anthropic(
+                        messages=effective_messages,
+                        model=model_override or settings.anthropic_default_model,
+                        max_tokens=max_tokens,
+                        reasoning_effort=reasoning_effort,
+                    )
+                elif provider == "gemini":
+                    response = await self._call_gemini(
+                        messages=effective_messages,
+                        model=model_override or settings.gemini_default_model,
+                        temperature=temperature,
+                        reasoning_effort=reasoning_effort,
+                    )
+                elif provider == "ollama":
+                    response = await self._call_ollama(
+                        messages=effective_messages,
+                        model=model_override or settings.ollama_default_model,
+                    )
+                if response is not None:
+                    break
+            except Exception as exc:
+                logger.error("%s dispatch failed (%s)", provider, type(exc).__name__)
+                last_provider_error = exc
+                # A manually selected model must never quietly answer with another provider.
+                if requested_provider != "auto":
+                    raise
 
-        # 3. Check Gemini provider
-        if (
-            response is None
-            and preferred_provider in ("auto", "gemini")
-            and settings.gemini_api_key.strip()
-        ):
-            try:
-                response = await self._call_gemini(
-                    messages=effective_messages,
-                    model=model_override or "gemini-1.5-flash",
-                    temperature=temperature,
-                )
-            except Exception as e:
-                logger.error("Gemini dispatch failed (redacted error): %s", type(e).__name__)
-
-        # 4. Check Ollama provider (local server)
-        if (
-            response is None
-            and preferred_provider in ("auto", "ollama")
-            and settings.ollama_base_url.strip()
-        ):
-            try:
-                response = await self._call_ollama(
-                    messages=effective_messages,
-                    model=model_override or "llama3",
-                )
-            except Exception as e:
-                logger.error("Ollama dispatch failed (redacted error): %s", type(e).__name__)
-
-        # 5. Local Engine Fallback (Rule-based & persona-aware)
+        # A local calculator is deterministic, not a generative AI model. For other requests,
+        # report a degraded state instead of pretending that a rule-based echo is full AI.
         if response is None:
+            if last_provider_error and candidates:
+                logger.warning("All configured AI providers failed; returning a degraded response.")
             response = self._local_engine_fallback(
                 prompt=sanitized_user_msg,
                 persona=persona,
@@ -156,22 +226,16 @@ class AIService:
 
         # 7. Update Session History & Trigger Memory Learning in Background
         if session_id:
+            if not owner_id:
+                raise ValueError("Verified session owner is required.")
+            await session_manager.get_or_create_session(owner_id, session_id)
             response.session_id = session_id
             await session_manager.add_message(
-                session_id, ChatMessage(role=ChatRole.USER, content=sanitized_user_msg)
+                owner_id, session_id, ChatMessage(role=ChatRole.USER, content=sanitized_user_msg)
             )
             await session_manager.add_message(
-                session_id, ChatMessage(role=ChatRole.ASSISTANT, content=response.reply)
+                owner_id, session_id, ChatMessage(role=ChatRole.ASSISTANT, content=response.reply)
             )
-
-        # Extract and remember facts from conversation
-        asyncio.create_task(
-            memory_service.process_turn_and_remember(
-                user_msg=sanitized_user_msg,
-                assistant_msg=response.reply,
-                session_id=session_id,
-            )
-        )
 
         return response
 
@@ -206,27 +270,26 @@ class AIService:
 
         if p == "jarvis":
             reply = (
-                f"At your service, {h}. I have registered your instruction: '{sanitized}'. "
-                "Neural core diagnostics and memory modules are operational. "
-                "Configure external API keys (OpenAI or Gemini) or local Ollama for full generative inference."
+                f"At your service, {h}. The companion server is reachable, but no generative AI provider is configured or responding. "
+                "Configure OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY, or a reachable OLLAMA_BASE_URL on the server. "
+                "This is a degraded status response, not an AI-generated answer."
             )
         elif p == "friday":
             reply = (
-                f"Boss, I've got your request: '{sanitized}'. "
-                "Diagnostic telemetry is solid and tools are online. Ready whenever you need me."
+                f"Boss, I received: '{sanitized}'. The selected generative provider is not currently available. "
+                "Configure a server-side provider credential and retry; I will not label this local fallback as a model answer."
             )
         else:
             reply = (
-                f"[Zaythar Local Engine] Received: '{sanitized}'. "
-                "Server-side AI companion is active with memory and tool pipelines. "
-                "Set OPENAI_API_KEY, GEMINI_API_KEY, or local Ollama to enable external LLM reasoning."
+                f"Zaythar local fallback received: '{sanitized}'. No generative model completed this request. "
+                "Configure an API provider on the companion server to enable full AI inference."
             )
 
         return ChatResponse(
             reply=reply,
             provider_used="local_engine",
-            model_used="zaythar-rule-based-v2",
-            status="success",
+            model_used="zaythar-degraded-fallback",
+            status="degraded",
         )
 
     async def generate_chat_stream(
@@ -236,27 +299,34 @@ class AIService:
         model_override: Optional[str] = None,
         temperature: float = 0.7,
         max_tokens: int = 1024,
+        session_id: Optional[str] = None,
+        owner_id: Optional[str] = None,
         persona: Optional[str] = "jarvis",
         honorific: Optional[str] = "Sir",
+        reasoning_effort: str = "high",
     ) -> AsyncGenerator[str, None]:
-        """Streams response tokens in SSE format with persona awareness."""
+        """SSE wrapper for the authenticated provider result; does not fake token-by-token streaming."""
         reply_obj = await self.generate_chat_reply(
             messages=messages,
             preferred_provider=preferred_provider,
             model_override=model_override,
             temperature=temperature,
             max_tokens=max_tokens,
+            session_id=session_id,
+            owner_id=owner_id,
             persona=persona,
             honorific=honorific,
+            reasoning_effort=reasoning_effort,
         )
 
-        words = reply_obj.reply.split(" ")
-        for i, word in enumerate(words):
-            chunk = word + (" " if i < len(words) - 1 else "")
-            data = json.dumps({"chunk": chunk, "provider": reply_obj.provider_used, "done": False})
-            yield f"data: {data}\n\n"
-            await asyncio.sleep(0.015)
-
+        data = json.dumps({
+            "chunk": reply_obj.reply,
+            "provider": reply_obj.provider_used,
+            "model": reply_obj.model_used,
+            "status": reply_obj.status,
+            "done": False,
+        })
+        yield f"data: {data}\n\n"
         done_data = json.dumps({"chunk": "", "provider": reply_obj.provider_used, "done": True})
         yield f"data: {done_data}\n\n"
 
@@ -277,6 +347,7 @@ class AIService:
 
         # Determine target tool
         task_lower = task.lower()
+        is_codebase_analysis = tool_hint == ToolType.CODEBASE_ANALYZE
         is_think = (
             tool_hint == ToolType.THINK
             or task_lower.startswith("think")
@@ -306,7 +377,12 @@ class AIService:
             or len(context) > 200
         )
 
-        if is_think:
+        if is_codebase_analysis:
+            actions.append("Dispatched to read-only static dependency analyzer; source is never executed")
+            tool_result = analyze_source(context, language="auto")
+            selected_tool = "codebase_analyzer"
+            summary = ("Static dependency analysis completed." if tool_result.get("success") else tool_result.get("error", "Analysis failed."))
+        elif is_think:
             actions.append("Dispatched to OpenJarvis Reasoning Scratchpad (ThinkTool)")
             tool_result = execute_think_tool(task)
             selected_tool = "think"
@@ -362,30 +438,94 @@ class AIService:
         self,
         messages: List[ChatMessage],
         model: str,
-        temperature: float,
         max_tokens: int,
+        reasoning_effort: str = "high",
     ) -> ChatResponse:
-        """Dispatches chat request to OpenAI API with server-side key."""
-        url = "https://api.openai.com/v1/chat/completions"
+        """Calls OpenAI's Responses API; Astra reasoning effort is server-controlled."""
+        url = "https://api.openai.com/v1/responses"
         headers = {
             "Authorization": f"Bearer {settings.openai_api_key}",
             "Content-Type": "application/json",
         }
+        # GPT-6.2 Astra can spend up to 25k output/reasoning tokens on difficult tasks.
         payload = {
             "model": model,
-            "messages": [{"role": m.role.value, "content": m.content} for m in messages],
-            "temperature": temperature,
-            "max_tokens": max_tokens,
+            "input": [{"role": m.role.value, "content": m.content} for m in messages],
+            "reasoning": {"effort": reasoning_effort},
+            "max_output_tokens": max(25_000, max_tokens),
+            "store": False,
         }
 
-        resp = await self.client.post(url, headers=headers, json=payload)
+        resp = await self._post_with_retry(url, headers=headers, json=payload)
         resp.raise_for_status()
         data = resp.json()
-        content = data["choices"][0]["message"]["content"]
+        if data.get("status") == "incomplete":
+            raise RuntimeError("OpenAI response was incomplete; increase the output budget or retry.")
+        output_text = data.get("output_text")
+        if not isinstance(output_text, str) or not output_text.strip():
+            parts = []
+            for item in data.get("output", []):
+                if item.get("type") != "message":
+                    continue
+                for block in item.get("content", []):
+                    if block.get("type") == "output_text" and isinstance(block.get("text"), str):
+                        parts.append(block["text"])
+            output_text = "\n".join(parts)
+        if not output_text or not output_text.strip():
+            raise RuntimeError("OpenAI returned no visible response text.")
 
         return ChatResponse(
-            reply=content,
+            reply=output_text.strip(),
             provider_used="openai",
+            model_used=model,
+            status="success",
+        )
+
+    async def _call_anthropic(
+        self,
+        messages: List[ChatMessage],
+        model: str,
+        max_tokens: int,
+        reasoning_effort: str = "high",
+    ) -> ChatResponse:
+        """Calls Anthropic Messages API with adaptive thinking and bounded effort."""
+        url = "https://api.anthropic.com/v1/messages"
+        headers = {
+            "x-api-key": settings.anthropic_api_key,
+            "anthropic-version": "2023-06-01",
+            "Content-Type": "application/json",
+        }
+        system_parts = [m.content for m in messages if m.role == ChatRole.SYSTEM]
+        conversation = [
+            {"role": m.role.value, "content": m.content}
+            for m in messages
+            if m.role in (ChatRole.USER, ChatRole.ASSISTANT)
+        ]
+        payload = {
+            "model": model,
+            "system": "\n\n".join(system_parts),
+            "messages": conversation,
+            # max_tokens includes thinking + visible output for adaptive-thinking models.
+            "max_tokens": max(25_000, max_tokens),
+            "thinking": {"type": "adaptive"},
+            "output_config": {"effort": reasoning_effort},
+        }
+
+        resp = await self._post_with_retry(url, headers=headers, json=payload)
+        resp.raise_for_status()
+        data = resp.json()
+        text_parts = [
+            block.get("text", "")
+            for block in data.get("content", [])
+            if block.get("type") == "text" and isinstance(block.get("text"), str)
+        ]
+        reply = "\n".join(part for part in text_parts if part).strip()
+        if not reply:
+            raise RuntimeError("Anthropic returned no visible response text.")
+
+        return ChatResponse(
+            reply=reply,
+            provider_used="anthropic",
             model_used=model,
             status="success",
         )
@@ -395,6 +535,7 @@ class AIService:
         messages: List[ChatMessage],
         model: str,
         temperature: float,
+        reasoning_effort: str = "high",
     ) -> ChatResponse:
         """Dispatches chat request to Google Gemini API."""
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
@@ -405,12 +546,22 @@ class AIService:
             role = "user" if m.role == ChatRole.USER else "model"
             contents.append({"role": role, "parts": [{"text": m.content}]})
 
+        thinking_level = {
+            "low": "LOW",
+            "medium": "MEDIUM",
+            "high": "HIGH",
+            "xhigh": "HIGH",
+            "max": "HIGH",
+        }.get(reasoning_effort, "HIGH")
         payload = {
             "contents": contents,
-            "generationConfig": {"temperature": temperature},
+            "generationConfig": {
+                "temperature": temperature,
+                "thinkingConfig": {"thinkingLevel": thinking_level},
+            },
         }
 
-        resp = await self.client.post(url, params=params, json=payload)
+        resp = await self._post_with_retry(url, params=params, json=payload)
         resp.raise_for_status()
         data = resp.json()
         content = data["candidates"][0]["content"]["parts"][0]["text"]
@@ -435,7 +586,7 @@ class AIService:
             "stream": False,
         }
 
-        resp = await self.client.post(url, json=payload)
+        resp = await self._post_with_retry(url, json=payload)
         resp.raise_for_status()
         data = resp.json()
         content = data["message"]["content"]
