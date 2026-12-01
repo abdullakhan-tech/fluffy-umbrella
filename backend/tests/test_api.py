@@ -64,8 +64,22 @@ def test_protected_routes_reject_missing_authentication(client):
         client.post("/api/v1/chat/stream", json=payload),
         client.post("/api/v1/sessions/private-session/chat", json={"message": "hello"}),
         client.post("/api/v1/agent/task", json={"task": "calculate 2 + 2"}),
+        client.post("/api/v1/security/scan", json={"text": "synthetic security test"}),
+        client.post(
+            "/api/v1/files/extract",
+            files={"file": ("brief.txt", b"synthetic document", "text/plain")},
+        ),
+        client.post(
+            "/api/v1/study/generate",
+            json={"document_text": "Synthetic study source.", "mode": "summary"},
+        ),
+        client.post(
+            "/api/v1/decision/analyze",
+            json={"question": "Which option is preferable?", "options": ["Option A", "Option B"]},
+        ),
     ]
     assert all(response.status_code == 401 for response in requests)
+    assert all(response.headers.get("www-authenticate") == "Bearer" for response in requests)
 
 
 def test_invalid_firebase_id_token_is_rejected(client, monkeypatch):
