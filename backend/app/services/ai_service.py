@@ -279,6 +279,12 @@ class AIService:
                 f"Boss, I received: '{sanitized}'. The selected generative provider is not currently available. "
                 "Configure a server-side provider credential and retry; I will not label this local fallback as a model answer."
             )
+        elif p in {"omnivex", "rio", "carbon", "neon", "argon"}:
+            reply = (
+                f"{p.upper()} received: '{sanitized}'. No generative model completed this request, "
+                "so this is a degraded status response, not an AI-generated answer. "
+                "Configure an API provider on the companion server to enable this agent."
+            )
         else:
             reply = (
                 f"Zaythar local fallback received: '{sanitized}'. No generative model completed this request. "

@@ -2,7 +2,7 @@
 
 from contextlib import asynccontextmanager
 import logging
-from typing import List, Optional
+from typing import List
 
 from fastapi import Depends, FastAPI, HTTPException, Path, Request, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -147,7 +147,7 @@ async def root():
         "version": settings.version,
         "status": "online",
         "features": [
-            "personas (jarvis, friday, zaythar)",
+            "agent personas (jarvis, friday, zaythar, omnivex, rio, carbon, neon, argon)",
             "owner-scoped authenticated companion sessions",
             "security-guardrails (secret & injection scanner)",
             "agent-tools (think, briefing, research, math, code, summarize)",
@@ -225,7 +225,7 @@ async def api_status():
 
 @app.get("/api/v1/personas", response_model=List[PersonaInfo], summary="List available AI personas")
 async def list_personas():
-    """Returns available AI personas (Jarvis, Friday, Zaythar)."""
+    """Returns all available AI agent personas."""
     return persona_service.list_personas()
 
 
