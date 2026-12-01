@@ -258,19 +258,112 @@ function showToast(message, type = "info") {
 }
 
 // Backend API Caller
+// --------------------------------------------------------------------------
+// Firebase sign-in: the FastAPI backend protects chat, scans and agent tasks
+// with Firebase ID tokens, so the browser must sign in before calling them.
+// --------------------------------------------------------------------------
+const FIREBASE_SDK_BASE = "https://www.gstatic.com/firebasejs/10.12.2/";
+const AUTH = { auth: null, mod: null, user: null, initPromise: null };
+
+function readFirebaseConfig() {
+  try {
+    const cfg = JSON.parse(localStorage.getItem("zaythar_firebase_config") || "null");
+    return cfg && typeof cfg === "object" && cfg.apiKey && cfg.authDomain && cfg.projectId ? cfg : null;
+  } catch {
+    return null;
+  }
+}
+
+async function initFirebaseAuth() {
+  const cfg = readFirebaseConfig();
+  if (!cfg) return null;
+  if (AUTH.auth) return AUTH.auth;
+  if (!AUTH.initPromise) {
+    AUTH.initPromise = (async () => {
+      const appMod = await import(FIREBASE_SDK_BASE + "firebase-app.js");
+      const authMod = await import(FIREBASE_SDK_BASE + "firebase-auth.js");
+      const app = appMod.getApps().length ? appMod.getApp() : appMod.initializeApp(cfg);
+      AUTH.mod = authMod;
+      AUTH.auth = authMod.getAuth(app);
+      authMod.onAuthStateChanged(AUTH.auth, (user) => {
+        AUTH.user = user || null;
+        updateAuthStatusUi();
+      });
+      return AUTH.auth;
+    })().catch((err) => {
+      AUTH.initPromise = null;
+      throw err;
+    });
+  }
+  return AUTH.initPromise;
+}
+
+async function signInWithGoogle() {
+  const auth = await initFirebaseAuth();
+  if (!auth) throw new Error("Add your Firebase web config in Settings first.");
+  const provider = new AUTH.mod.GoogleAuthProvider();
+  const result = await AUTH.mod.signInWithPopup(auth, provider);
+  AUTH.user = result.user;
+  updateAuthStatusUi();
+  return result.user;
+}
+
+async function signOutUser() {
+  if (AUTH.auth && AUTH.mod) await AUTH.mod.signOut(AUTH.auth);
+  AUTH.user = null;
+  updateAuthStatusUi();
+}
+
+async function getAuthToken() {
+  if (!AUTH.user) return null;
+  try {
+    return await AUTH.user.getIdToken();
+  } catch {
+    return null;
+  }
+}
+
+function updateAuthStatusUi() {
+  const el = document.getElementById("authStatusText");
+  if (!el) return;
+  if (AUTH.user) {
+    el.textContent = `Signed in as ${AUTH.user.email || AUTH.user.uid}`;
+    el.classList.add("signed-in");
+  } else {
+    el.textContent = readFirebaseConfig()
+      ? "Not signed in. Chat, scans and agent tasks need sign-in."
+      : "Firebase web config not set. Paste it above to enable sign-in.";
+    el.classList.remove("signed-in");
+  }
+}
+
 async function apiRequest(endpoint, options = {}) {
   const base = STATE.backendUrl.replace(/\/$/, "");
   const url = `${base}${endpoint}`;
+  const token = await getAuthToken();
   try {
     const res = await fetch(url, {
       ...options,
       headers: {
         "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
         ...(options.headers || {})
       }
     });
+    if (res.status === 401) {
+      const err = new Error("Sign-in required: open Settings and sign in with Google to use this feature.");
+      err.status = 401;
+      throw err;
+    }
     if (!res.ok) {
-      throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+      let detail = res.statusText;
+      try {
+        const body = await res.json();
+        if (body && body.detail) detail = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail);
+      } catch { /* non-JSON error body */ }
+      const err = new Error(`HTTP ${res.status}: ${detail}`);
+      err.status = res.status;
+      throw err;
     }
     return await res.json();
   } catch (err) {
@@ -628,6 +721,16 @@ function renderChatMessages(chat) {
   });
 }
 
+// Backend accepts at most 50 messages of 4000 chars and only user/assistant
+// roles; never resend our own offline/error notices as conversation history.
+function buildChatHistoryPayload(messages) {
+  return (messages || [])
+    .filter(m => m && !m.error && (m.role === "user" || m.role === "assistant"))
+    .filter(m => typeof m.content === "string" && m.content.trim() && m.content !== "...")
+    .slice(-20)
+    .map(m => ({ role: m.role, content: m.content.slice(0, 4000) }));
+}
+
 async function handleSendMessage() {
   const input = $("#chatInput");
   const text = input.value.trim();
@@ -655,7 +758,7 @@ async function handleSendMessage() {
     const res = await apiRequest("/api/v1/chat", {
       method: "POST",
       body: JSON.stringify({
-        messages: currentChat.messages.slice(0, -1),
+        messages: buildChatHistoryPayload(currentChat.messages.slice(0, -1)),
         persona: STATE.activePersona,
         honorific: STATE.honorific,
         provider: STATE.activeModel
@@ -664,7 +767,14 @@ async function handleSendMessage() {
     aiMsg.content = res.reply || res.content || JSON.stringify(res);
   } catch (err) {
     // Graceful Client-side Fallback
-    aiMsg.content = `I could not reach the FastAPI backend, so no AI response was generated. Your message is saved in this browser only. Configure a reachable backend URL in Settings and try again. (${err.message})`;
+    aiMsg.error = true;
+    if (err && err.status === 401) {
+      aiMsg.content = "The backend is reachable but requires sign-in, so no AI response was generated. Open Settings and sign in with Google, then send your message again.";
+    } else if (err && err.status) {
+      aiMsg.content = `The backend rejected the request, so no AI response was generated. (${err.message})`;
+    } else {
+      aiMsg.content = `I could not reach the FastAPI backend, so no AI response was generated. Your message is saved in this browser only. Configure a reachable backend URL in Settings and try again. (${err.message})`;
+    }
   }
 
   renderChatMessages(currentChat);
@@ -1290,14 +1400,7 @@ function renderMemoryView(container) {
     if (!fact) return;
 
     try {
-      if (STATE.backendOnline) {
-        await apiRequest("/api/v1/memory/facts", {
-          method: "POST",
-          body: JSON.stringify({ fact, category: cat })
-        });
-      } else {
-        STATE.memoryFacts.push({ id: "fact_" + Date.now(), fact, category: cat, created_at: new Date().toISOString() });
-      }
+      STATE.memoryFacts.push({ id: "fact_" + Date.now(), fact, category: cat, created_at: new Date().toISOString() });
       localStorage.setItem("zaythar_memory_facts", JSON.stringify(STATE.memoryFacts));
       input.value = "";
       showToast("Fact saved into memory vault", "success");
@@ -1311,9 +1414,6 @@ function renderMemoryView(container) {
   $("#clearAllFactsBtn").addEventListener("click", async () => {
     if (!confirm("Are you sure you want to clear all stored memories?")) return;
     try {
-      if (STATE.backendOnline) {
-        await apiRequest("/api/v1/memory/facts", { method: "DELETE" });
-      }
       STATE.memoryFacts = [];
       localStorage.setItem("zaythar_memory_facts", "[]");
       loadAndRenderFacts();
@@ -1329,14 +1429,7 @@ async function loadAndRenderFacts() {
   if (!container) return;
 
   try {
-    if (STATE.backendOnline) {
-      const remoteFacts = await apiRequest("/api/v1/memory/facts");
-      if (!Array.isArray(remoteFacts)) throw new Error("Unexpected memory response format.");
-      STATE.memoryFacts = remoteFacts;
-      localStorage.setItem("zaythar_memory_facts", JSON.stringify(STATE.memoryFacts));
-    } else {
-      STATE.memoryFacts = readStoredJson("zaythar_memory_facts", []);
-    }
+    STATE.memoryFacts = readStoredJson("zaythar_memory_facts", []);
   } catch (err) {
     console.log("Using local memory cache", err);
     STATE.memoryFacts = readStoredJson("zaythar_memory_facts", STATE.memoryFacts);
@@ -1365,9 +1458,6 @@ async function loadAndRenderFacts() {
     btn.addEventListener("click", async () => {
       const id = btn.dataset.id;
       try {
-        if (STATE.backendOnline) {
-          await apiRequest(`/api/v1/memory/facts/${encodeURIComponent(id)}`, { method: "DELETE" });
-        }
         STATE.memoryFacts = STATE.memoryFacts.filter(x => x.id !== id);
         localStorage.setItem("zaythar_memory_facts", JSON.stringify(STATE.memoryFacts));
         loadAndRenderFacts();
@@ -2024,6 +2114,20 @@ function renderSettingsView(container) {
       </div>
 
       <div class="card">
+        <div class="card-title">Account & Backend Sign-in</div>
+        <p style="font-size:13px; color:var(--text-secondary); margin-top:6px;">
+          The backend protects chat, security scans and agent tasks with Firebase sign-in. Paste your Firebase <b>web app</b> config (Firebase console → Project settings → Your apps), then sign in with Google.
+        </p>
+        <textarea class="input" id="firebaseConfigInput" rows="5" style="margin-top:10px; font-family:ui-monospace,monospace; font-size:12px;" placeholder='{"apiKey":"...","authDomain":"your-app.firebaseapp.com","projectId":"your-app","appId":"..."}'>${escapeHtml(localStorage.getItem("zaythar_firebase_config") || "")}</textarea>
+        <div style="margin-top:12px; display:flex; gap:10px; flex-wrap:wrap;">
+          <button class="btn btn-secondary" id="saveFirebaseConfigBtn"><span>Save Firebase Config</span></button>
+          <button class="btn btn-primary" id="googleSignInBtn"><span>Sign in with Google</span></button>
+          <button class="btn btn-outline" id="signOutBtn"><span>Sign out</span></button>
+        </div>
+        <div class="auth-status" id="authStatusText"></div>
+      </div>
+
+      <div class="card">
         <div class="card-title">Cloud Sync Availability</div>
         <p style="font-size:13px; color:var(--text-secondary); margin-top:6px;">
           This browser workspace does not yet have an authenticated Firestore adapter. Cloud sync is unavailable here; use the local JSON backup below to export your browser data.
@@ -2036,6 +2140,46 @@ function renderSettingsView(container) {
       </div>
     </div>
   `;
+
+  updateAuthStatusUi();
+  $("#saveFirebaseConfigBtn").addEventListener("click", () => {
+    const raw = $("#firebaseConfigInput").value.trim();
+    if (!raw) {
+      localStorage.removeItem("zaythar_firebase_config");
+      updateAuthStatusUi();
+      showToast("Firebase config cleared", "info");
+      return;
+    }
+    try {
+      const cfg = JSON.parse(raw);
+      if (!cfg.apiKey || !cfg.authDomain || !cfg.projectId) throw new Error("apiKey, authDomain and projectId are required");
+      localStorage.setItem("zaythar_firebase_config", JSON.stringify(cfg));
+      updateAuthStatusUi();
+      showToast("Firebase config saved", "success");
+    } catch (err) {
+      showToast("Invalid Firebase config: " + err.message, "error");
+    }
+  });
+  $("#googleSignInBtn").addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      const user = await signInWithGoogle();
+      showToast(`Signed in as ${user.email || user.uid}`, "success");
+    } catch (err) {
+      showToast("Sign-in failed: " + err.message, "error");
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  $("#signOutBtn").addEventListener("click", async () => {
+    try {
+      await signOutUser();
+      showToast("Signed out", "info");
+    } catch (err) {
+      showToast("Sign-out failed: " + err.message, "error");
+    }
+  });
 
   $("#saveBackendSettingsBtn").addEventListener("click", () => {
     STATE.backendUrl = $("#backendUrlInput").value.trim() || "http://localhost:8000";
@@ -2220,6 +2364,12 @@ document.addEventListener("DOMContentLoaded", () => {
     if (STATE.backendOnline) showToast("Backend is online and responding", "success");
     else showToast("Backend offline or URL incorrect. Check Settings.", "warning");
   });
+
+  // AI Agents quick access
+  $("#agentsQuickBtn")?.addEventListener("click", () => switchView("personas"));
+
+  // Restore a previous Firebase session if config exists (non-blocking)
+  initFirebaseAuth().catch(err => console.warn("Firebase auth unavailable:", err.message));
 
   // Init
   renderHistoryList();

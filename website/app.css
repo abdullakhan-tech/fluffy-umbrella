@@ -1451,3 +1451,13 @@ body {
     display: none;
   }
 }
+
+/* AI Agents quick button: always reachable, collapses to an icon on small screens */
+.agents-quick-btn { display:inline-flex; align-items:center; gap:6px; padding:6px 12px; font-size:12px; border-color:#a855f7; color:#e9d5ff; }
+.agents-quick-btn:hover { box-shadow:0 0 12px rgba(168,85,247,.35); }
+.auth-status { font-size:12px; color:var(--text-secondary); margin-top:10px; }
+.auth-status.signed-in { color:#4ade80; }
+@media (max-width: 640px) {
+  .agents-quick-label { display:none; }
+  .agents-quick-btn { padding:6px 8px; }
+}
