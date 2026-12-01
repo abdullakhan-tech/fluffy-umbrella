@@ -123,13 +123,32 @@ jobs:
           NODE_GLOBAL_ROOT="$(npm root -g)"
           firebase emulators:exec             --config firebase-ci.json             --project demo-no-project             --only auth,firestore             "NODE_PATH=${NODE_GLOBAL_ROOT} GCP_PROJECT=demo-no-project FIRESTORE_EMULATOR_HOST=127.0.0.1:8085 node --test firestore.test.js && FIRESTORE_EMULATOR_HOST=127.0.0.1:8085 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 gradle :app:testDebugUnitTest --no-daemon"
 
-      - name: Run Android Lint and assemble Debug & Release APKs
-        run: gradle :app:lintDebug :app:assembleDebug :app:assembleRelease --no-daemon
+      - name: Create an ephemeral upload key for CI signing verification
+        run: |
+          keytool -genkeypair -noprompt \
+            -alias ci-upload \
+            -keyalg RSA -keysize 2048 -validity 2 \
+            -storetype JKS \
+            -keystore "$RUNNER_TEMP/zaythar-ci-upload.jks" \
+            -storepass ci-only-store-password \
+            -keypass ci-only-key-password \
+            -dname "CN=Zaythar CI Upload Test,O=Zaythar AI,C=PK"
 
-      - name: Remove temporary Firebase CI config
+      - name: Run Android Lint and assemble CI-signed APKs and AAB
+        env:
+          ANDROID_UPLOAD_KEYSTORE_PATH: ${{ runner.temp }}/zaythar-ci-upload.jks
+          ANDROID_UPLOAD_KEYSTORE_PASSWORD: ci-only-store-password
+          ANDROID_UPLOAD_KEY_ALIAS: ci-upload
+          ANDROID_UPLOAD_KEY_PASSWORD: ci-only-key-password
+        run: |
+          gradle :app:verifyPlayReleaseSigning :app:lintDebug :app:assembleDebug :app:assembleRelease :app:bundleRelease --no-daemon
+          test -s app/build/outputs/bundle/release/app-release.aab
+          jarsigner -verify -certs app/build/outputs/bundle/release/app-release.aab >/dev/null
+
+      - name: Remove temporary Firebase and signing configuration
         if: always()
         run: |
-          rm -f app/google-services.json firebase-ci.json
+          rm -f app/google-services.json firebase-ci.json "$RUNNER_TEMP/zaythar-ci-upload.jks"
 
       - name: Upload Lint & Test Reports
         if: always()
@@ -141,12 +160,13 @@ jobs:
             app/build/reports/lint-results-debug.html
           if-no-files-found: ignore
 
-      - name: Upload Debug & Release APKs
+      - name: Upload CI-only APK and AAB validation artifacts
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: zaythar-ai-apks
+          name: zaythar-ai-ci-only-not-for-play
           path: |
             app/build/outputs/apk/debug/*.apk
             app/build/outputs/apk/release/*.apk
-          if-no-files-found: warn
+            app/build/outputs/bundle/release/*.aab
+          if-no-files-found: error
