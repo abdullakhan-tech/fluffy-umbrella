@@ -116,3 +116,62 @@ test("topbar contains Astra Agents dock for quick switching", () => {
   assert.ok(js.includes("renderAstraAgentsDock"));
   assert.ok(css.includes(".astra-agents-dock"));
 });
+
+function extractFunction(name) {
+  const start = js.search(new RegExp(`(async )?function ${name}\\(`));
+  assert.ok(start >= 0, `missing function ${name}`);
+  let depth = 0, i = js.indexOf(") {", start) + 2;
+  for (; i < js.length; i++) {
+    if (js[i] === "{") depth++;
+    else if (js[i] === "}" && --depth === 0) break;
+  }
+  return js.slice(start, i + 1);
+}
+
+test("chat history sent to the backend drops error notices and respects API limits", () => {
+  const build = new Function(`${extractFunction("buildChatHistoryPayload")}; return buildChatHistoryPayload;`)();
+  const long = "x".repeat(5000);
+  const msgs = [
+    { role: "user", content: "hello" },
+    { role: "assistant", content: "offline notice", error: true },
+    { role: "system", content: "nope" },
+    { role: "assistant", content: "..." },
+    ...Array.from({ length: 30 }, (_, n) => ({ role: n % 2 ? "assistant" : "user", content: n === 29 ? long : `m${n}` }))
+  ];
+  const out = build(msgs);
+  assert.equal(out.length, 20);
+  assert.ok(out.every(m => m.role === "user" || m.role === "assistant"));
+  assert.ok(!out.some(m => m.content === "offline notice"));
+  assert.equal(out.at(-1).content.length, 4000);
+});
+
+test("API requests attach the Firebase ID token and explain 401 as sign-in required", async () => {
+  const calls = [];
+  const factory = new Function("STATE", "AUTH", "fetch", "console",
+    `${extractFunction("getAuthToken")}; ${extractFunction("apiRequest")}; return apiRequest;`);
+  const AUTH = { user: { getIdToken: async () => "tok123" } };
+  let status = 200;
+  const fakeFetch = async (url, opts) => { calls.push({ url, opts }); return { status, ok: status < 400, statusText: "x", json: async () => ({ ok: true }) }; };
+  const apiRequest = factory({ backendUrl: "http://api.test/" }, AUTH, fakeFetch, { warn() {} });
+  await apiRequest("/api/v1/chat", { method: "POST" });
+  assert.equal(calls[0].url, "http://api.test/api/v1/chat");
+  assert.equal(calls[0].opts.headers.Authorization, "Bearer tok123");
+  status = 401;
+  await assert.rejects(apiRequest("/api/v1/chat"), (err) => err.status === 401 && /Sign-in required/.test(err.message));
+});
+
+test("Memory Vault never calls backend routes that do not exist", () => {
+  assert.ok(!js.includes("/api/v1/memory/facts"));
+});
+
+test("AI Agents are reachable from the sidebar and an always-visible top bar button", () => {
+  assert.ok(html.includes('<span class="nav-text">AI Agents</span>'));
+  assert.ok(html.includes('id="agentsQuickBtn"'));
+  assert.ok(js.includes('$("#agentsQuickBtn")?.addEventListener("click", () => switchView("personas"))'));
+});
+
+test("settings offers Firebase config, Google sign-in and sign-out", () => {
+  for (const id of ["firebaseConfigInput", "saveFirebaseConfigBtn", "googleSignInBtn", "signOutBtn", "authStatusText"]) {
+    assert.ok(js.includes(`id="${id}"`), `missing ${id}`);
+  }
+});
