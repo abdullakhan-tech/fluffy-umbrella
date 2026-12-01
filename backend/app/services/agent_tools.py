@@ -3,7 +3,7 @@
 import ast
 import operator
 import re
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List
 
 
 class SafeMathEvaluator(ast.NodeVisitor):
@@ -115,7 +115,6 @@ def execute_code_inspector(code: str, language: str = "python") -> Dict[str, Any
     line_count = len(lines)
 
     findings: List[str] = []
-    syntax_valid = True
 
     if language.lower() in ("python", "py"):
         try:
@@ -144,7 +143,6 @@ def execute_code_inspector(code: str, language: str = "python") -> Dict[str, Any
                 "findings": findings,
             }
         except SyntaxError as se:
-            syntax_valid = False
             findings.append(f"Syntax error on line {se.lineno}: {se.msg}")
             return {
                 "success": True,

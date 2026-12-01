@@ -22,6 +22,11 @@ class PersonaType(str, Enum):
     JARVIS = "jarvis"
     FRIDAY = "friday"
     ZAYTHAR = "zaythar"
+    OMNIVEX = "omnivex"
+    RIO = "rio"
+    CARBON = "carbon"
+    NEON = "neon"
+    ARGON = "argon"
 
 
 class PersonaInfo(BaseModel):
@@ -52,7 +57,7 @@ class ChatRequest(StrictInputModel):
     max_tokens: int = Field(default=4096, ge=1, le=16384, description="Visible response token budget; reasoning models may reserve additional internal tokens")
     reasoning_effort: str = Field(default="high", pattern=r"^(low|medium|high|xhigh|max)$", description="Reasoning depth supported by the selected provider")
     session_id: Optional[str] = Field(default=None, max_length=100, pattern=r"^[A-Za-z0-9_-]+$", description="Optional session identifier for history")
-    persona: Optional[str] = Field(default="jarvis", max_length=50, description="Persona to adopt (jarvis, friday, zaythar)")
+    persona: Optional[str] = Field(default="jarvis", max_length=50, description="Agent persona to adopt (jarvis, friday, zaythar, omnivex, rio, carbon, neon, argon)")
     honorific: Optional[str] = Field(default="Sir", max_length=50, description="User honorific for Jarvis/Friday")
 
     @field_validator("messages")
@@ -175,5 +180,5 @@ class HealthResponse(BaseModel):
     app: str
     version: str
     environment: str
-    personas_available: List[str] = Field(default_factory=lambda: ["jarvis", "friday", "zaythar"])
+    personas_available: List[str] = Field(default_factory=lambda: ["jarvis", "friday", "zaythar", "omnivex", "rio", "carbon", "neon", "argon"])
     memory_facts_count: int = Field(default=0)
