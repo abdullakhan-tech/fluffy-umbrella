@@ -29,6 +29,8 @@
   --accent-projects: #f97316;
   --accent-android: #22c55e;
   --accent-settings: #64748b;
+  --accent-artifacts: #a855f7;
+  --accent-astra-glow: rgba(168, 85, 247, 0.35);
 
   --shadow-sm: 0 2px 8px rgba(0,0,0,0.4);
   --shadow-md: 0 8px 24px rgba(0,0,0,0.5);
@@ -642,6 +644,19 @@ body {
   animation: fadeIn 0.2s ease;
 }
 
+.personas-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.projects-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+
 @keyframes fadeIn {
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: translateY(0); }
@@ -1213,6 +1228,10 @@ body {
 
 /* MOBILE RESPONSIVE */
 @media (max-width: 768px) {
+  .personas-grid,
+  .projects-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .sidebar {
     position: fixed;
     top: 0;
@@ -1235,5 +1254,200 @@ body {
   }
   .threat-grid {
     grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+
+/* ==========================================================================
+   GPT-6 ASTRA THEME & ADVANCED ARTIFACTS SYSTEM
+   ========================================================================== */
+.artifacts-icon { color: var(--accent-artifacts); }
+.pill-purple { background: rgba(168, 85, 247, 0.15); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.3); }
+
+/* Astra Agents Topbar Dock */
+.astra-agents-dock {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(15, 15, 19, 0.7);
+  border: 1px solid var(--border-subtle);
+  border-radius: 9999px;
+  padding: 3px 6px;
+  backdrop-filter: blur(12px);
+  overflow-x: auto;
+  max-width: 520px;
+}
+.agent-dock-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  background: transparent;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  white-space: nowrap;
+}
+.agent-dock-pill:hover {
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-primary);
+  border-color: var(--border-subtle);
+}
+.agent-dock-pill.active {
+  background: linear-gradient(135deg, rgba(99, 102, 241, 0.2), rgba(168, 85, 247, 0.25));
+  color: #fff;
+  border-color: #a855f7;
+  box-shadow: 0 0 12px rgba(168, 85, 247, 0.4);
+}
+.agent-dock-avatar {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 700;
+  background: #272733;
+}
+.agent-dock-pill.active .agent-dock-avatar {
+  background: #a855f7;
+  color: #fff;
+}
+
+/* Audio Wave Visualizer Bars */
+.voice-wave-container {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 16px;
+  padding: 0 4px;
+}
+.voice-wave-bar {
+  width: 3px;
+  height: 6px;
+  background: #a855f7;
+  border-radius: 2px;
+  transition: height 0.15s ease;
+}
+.voice-wave-container.speaking .voice-wave-bar:nth-child(1) { animation: wavePulse 0.6s infinite ease-in-out; }
+.voice-wave-container.speaking .voice-wave-bar:nth-child(2) { animation: wavePulse 0.4s infinite ease-in-out 0.1s; }
+.voice-wave-container.speaking .voice-wave-bar:nth-child(3) { animation: wavePulse 0.7s infinite ease-in-out 0.2s; }
+.voice-wave-container.speaking .voice-wave-bar:nth-child(4) { animation: wavePulse 0.5s infinite ease-in-out 0.3s; }
+
+@keyframes wavePulse {
+  0%, 100% { height: 4px; }
+  50% { height: 16px; }
+}
+
+/* Astra Artifacts Studio View */
+.artifact-view-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  height: calc(100vh - 120px);
+}
+.artifact-header-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  padding: 12px 18px;
+}
+.artifact-presets-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+}
+.artifact-preset-chip {
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: 13px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  white-space: nowrap;
+}
+.artifact-preset-chip:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-primary);
+  border-color: var(--text-muted);
+}
+.artifact-preset-chip.active {
+  background: rgba(168, 85, 247, 0.18);
+  border-color: #a855f7;
+  color: #fff;
+  box-shadow: 0 0 10px rgba(168, 85, 247, 0.3);
+}
+
+.artifact-workspace-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  flex: 1;
+  min-height: 0;
+}
+.artifact-panel {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.artifact-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  background: rgba(15, 15, 19, 0.8);
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.artifact-code-editor {
+  flex: 1;
+  width: 100%;
+  background: #09090d;
+  color: #e2e8f0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 14px;
+  border: none;
+  resize: none;
+  outline: none;
+  overflow: auto;
+}
+.artifact-sandbox-iframe {
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  border: none;
+  background: #08080c;
+}
+
+@media (max-width: 900px) {
+  .artifact-workspace-grid {
+    grid-template-columns: 1fr;
+    height: auto;
+  }
+  .artifact-view-layout {
+    height: auto;
+  }
+  .astra-agents-dock {
+    display: none;
   }
 }

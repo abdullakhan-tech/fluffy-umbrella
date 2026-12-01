@@ -149,6 +149,34 @@ class EngineAndStudioUiTest {
     }
 
     @Test
+    fun overviewScreen_exposesZaytharOfficeAndArtifactsButtons() {
+        val navigated = mutableListOf<String>()
+        composeRule.setContent {
+            ZaytharTheme {
+                OverviewScreen(
+                    prefs = ZaytharPreferences(motion3dEnabled = false),
+                    firebaseReady = true,
+                    uptimeSeconds = 45L,
+                    activePluginCount = 7,
+                    onNavigate = { navigated += it }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("zaythar_ai_office_button")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        composeRule.onNodeWithTag("deck_artifacts")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+
+        assertEquals(listOf("ai_agents_office", "artifacts"), navigated)
+    }
+
+    @Test
     fun overviewScreen_navigatesToEngineHubFromHeroButton() {
         var navigatedTo = ""
 

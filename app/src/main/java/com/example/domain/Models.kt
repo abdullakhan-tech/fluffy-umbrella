@@ -91,7 +91,8 @@ enum class ProviderRoute(
     val id: String,
     val title: String,
     val modelName: String,
-    val description: String
+    val description: String,
+    val companionProvider: String? = null
 ) {
     AUTO(
         id = "auto",
@@ -151,7 +152,29 @@ enum class ProviderRoute(
         id = "python_companion",
         title = "PYTHON AI COMPANION",
         modelName = "companion-server",
-        description = "High-speed local/remote Python FastAPI server with session memory & agent tools."
+        description = "Remote FastAPI provider router; requires an HTTPS companion deployment.",
+        companionProvider = "auto"
+    ),
+    OPENAI_ASTRA(
+        id = "openai_astra",
+        title = "GPT-6.2 ASTRA",
+        modelName = "gpt-6.2-astra",
+        description = "OpenAI Responses API with configurable high-effort reasoning. Server key required.",
+        companionProvider = "openai"
+    ),
+    CLAUDE_OPUS(
+        id = "claude_opus",
+        title = "CLAUDE OPUS 5.5",
+        modelName = "claude-opus-5-5",
+        description = "Anthropic Messages API with adaptive thinking. Server key required.",
+        companionProvider = "anthropic"
+    ),
+    CLAUDE_SONNET(
+        id = "claude_sonnet",
+        title = "CLAUDE SONNET 5.5",
+        modelName = "claude-sonnet-5-5",
+        description = "Anthropic Messages API with adaptive thinking. Server key required.",
+        companionProvider = "anthropic"
     );
 
     companion object {

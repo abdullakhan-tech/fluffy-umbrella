@@ -202,6 +202,9 @@ object ZaytharIcons {
         ProviderRoute.NEON -> Icons.Rounded.PrecisionManufacturing
         ProviderRoute.FLASH_LITE_31 -> Icons.Rounded.FlashOn
         ProviderRoute.PYTHON_COMPANION -> Icons.Rounded.Code
+        ProviderRoute.OPENAI_ASTRA -> Icons.Rounded.AutoAwesome
+        ProviderRoute.CLAUDE_OPUS -> Icons.Rounded.PsychologyAlt
+        ProviderRoute.CLAUDE_SONNET -> Icons.Rounded.Bolt
     }
 
     fun forEngine(engine: ZaytharEngineId): ImageVector = when (engine) {

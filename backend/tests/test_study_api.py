@@ -8,6 +8,24 @@ from app.main import app
 from app.models import ChatResponse
 from app.services.ai_service import ai_service
 
+import pytest
+
+from app import security
+from app.services.rate_limit import rate_limiter
+
+AUTH_HEADERS = {"Authorization": "Bearer test:study-user", "X-Firebase-AppCheck": "test-app-check"}
+
+
+@pytest.fixture(autouse=True)
+def _authenticated(monkeypatch):
+    """These routes call paid AI providers / parse uploads, so they require sign-in."""
+    monkeypatch.setattr(security, "verify_firebase_id_token", lambda token: {"uid": token.split(":", 1)[1]})
+    monkeypatch.setattr(security, "verify_app_check_token", lambda token: {"app_id": "test"})
+    rate_limiter.reset()
+    yield
+    rate_limiter.reset()
+
+
 
 def test_study_generation_uses_configured_ai_and_marks_document_as_untrusted():
     source = (
@@ -24,7 +42,7 @@ def test_study_generation_uses_configured_ai_and_marks_document_as_untrusted():
     mock_generate = AsyncMock(return_value=generated)
 
     with patch.object(ai_service, "generate_chat_reply", mock_generate):
-        with TestClient(app) as client:
+        with TestClient(app, headers=AUTH_HEADERS) as client:
             response = client.post(
                 "/api/v1/study/generate",
                 json={
@@ -48,7 +66,7 @@ def test_study_generation_uses_configured_ai_and_marks_document_as_untrusted():
 
 
 def test_study_generation_rejects_empty_document_text():
-    with TestClient(app) as client:
+    with TestClient(app, headers=AUTH_HEADERS) as client:
         response = client.post(
             "/api/v1/study/generate",
             json={"document_text": "   ", "mode": "summary"},
@@ -59,7 +77,7 @@ def test_study_generation_rejects_empty_document_text():
 
 
 def test_study_generation_validates_mode_and_question_count():
-    with TestClient(app) as client:
+    with TestClient(app, headers=AUTH_HEADERS) as client:
         response = client.post(
             "/api/v1/study/generate",
             json={

@@ -4,7 +4,7 @@ This module never opens files, imports analyzed modules, or executes source code
 """
 import ast
 import re
-from typing import Any, Dict, List
+from typing import Any, Dict
 
 MAX_SOURCE_CHARS = 20_000
 MAX_FINDINGS = 100

@@ -100,6 +100,13 @@
           <span class="nav-text">Projects Hub</span>
         </button>
 
+        
+        <button class="nav-btn" data-view="artifacts">
+          <span class="nav-icon artifacts-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg></span>
+          <span class="nav-text">Astra Artifacts</span>
+          <span class="nav-pill pill-purple">Live</span>
+        </button>
+
         <button class="nav-btn" data-view="android">
           <span class="nav-icon android-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><line x1="12" x2="12.01" y1="18" y2="18"/></svg></span>
           <span class="nav-text">Android & APK Hub</span>
@@ -150,6 +157,12 @@
           </div>
         </div>
 
+        
+          <!-- Astra Agents Quick Dock -->
+          <div class="topbar-center astra-agents-dock" id="astraAgentsDock" title="Astra Multi-Agent Quick Switcher">
+            <!-- Dynamically populated by app.js -->
+          </div>
+
         <div class="topbar-right">
           <!-- Backend Connection Status -->
           <button class="status-indicator" id="backendStatusPill" title="Click to test backend connection">
@@ -160,12 +173,11 @@
           <!-- Model / Engine Picker -->
           <div class="model-dropdown-box">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
-            <select id="engineSelect" aria-label="Select AI Engine">
-              <option value="auto">Zaythar Hybrid Engine</option>
-              <option value="jarvis">JARVIS Core (FastAPI)</option>
-              <option value="friday">FRIDAY Tactical (FastAPI)</option>
-              <option value="zaythar">Zaythar Advanced</option>
-              <option value="pyodide">Client-Side Pyodide</option>
+            <select id="engineSelect" aria-label="Select AI Provider">
+              <option value="auto">Automatic Provider Routing</option>
+              <option value="openai">OpenAI</option>
+              <option value="gemini">Google Gemini</option>
+              <option value="ollama">Ollama (self-hosted)</option>
             </select>
           </div>
 

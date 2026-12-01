@@ -13,76 +13,72 @@ private const val TAG = "CompanionAiBridge"
 object CompanionAiBridge {
     val client = CompanionBackendClient()
 
+    /**
+     * Routes text chat to the configured server-side provider. API keys never enter the Android app.
+     * The provider's internal reasoning is not exposed; the server returns only the final answer.
+     */
     suspend fun streamFromCompanion(
         prefs: ZaytharPreferences,
         message: String,
         recentHistory: List<FirestoreSessionMessage>,
         temperature: Float,
+        provider: String,
+        model: String?,
+        sessionId: String,
+        reasoningEffort: String,
         collector: FlowCollector<ChatStreamEvent>
-    ): Boolean {
-        return try {
-            val companionMessages = recentHistory
-                .filter { it.text.isNotBlank() && it.text != "PROCESSING REQUEST…" }
-                .takeLast(10)
-                .map { CompanionChatMessage(role = if (it.role == "user") "user" else "assistant", content = it.text) }
-                .plus(CompanionChatMessage(role = "user", content = message))
+    ) {
+        require(message.isNotBlank()) { "Enter a message before sending." }
+        require(provider in setOf("auto", "openai", "anthropic", "gemini", "ollama")) {
+            "Unsupported companion provider."
+        }
 
-            var streamSuccess = false
-            try {
-                val stream = client.streamChatMessage(
-                    baseUrl = prefs.companionBackendUrl,
-                    messages = companionMessages,
-                    temperature = temperature,
-                    persona = prefs.selectedPersona,
-                    honorific = prefs.honorific
+        val companionMessages = recentHistory
+            .filter { it.text.isNotBlank() && it.text != "PROCESSING REQUEST…" }
+            .takeLast(10)
+            .map { item ->
+                CompanionChatMessage(
+                    role = if (item.role == "user") "user" else "assistant",
+                    content = item.text.take(4000)
                 )
-                val accumulated = StringBuilder()
-                stream.collect { token ->
-                    accumulated.append(token)
-                    collector.emit(
-                        ChatStreamEvent.Chunk(
-                            accumulatedText = accumulated.toString(),
-                            modelLabel = "python-companion-stream"
-                        )
-                    )
-                }
-                if (accumulated.isNotEmpty()) {
-                    collector.emit(
-                        ChatStreamEvent.Completed(
-                            finalText = accumulated.toString(),
-                            modelLabel = "python-companion-server"
-                        )
-                    )
-                    streamSuccess = true
-                }
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                Log.w(TAG, "Companion streaming encountered error, attempting direct chat fallback", e)
             }
+            .plus(CompanionChatMessage(role = "user", content = message))
 
-            if (!streamSuccess) {
-                val direct = client.sendChatMessage(
-                    baseUrl = prefs.companionBackendUrl,
-                    messages = companionMessages,
-                    temperature = temperature,
-                    persona = prefs.selectedPersona,
-                    honorific = prefs.honorific
+        val label = model?.let { "$provider:$it" } ?: "companion:$provider"
+        try {
+            val accumulated = StringBuilder()
+            client.streamChatMessage(
+                baseUrl = prefs.companionBackendUrl,
+                messages = companionMessages,
+                provider = provider,
+                model = model,
+                temperature = temperature,
+                persona = prefs.selectedPersona,
+                honorific = prefs.honorific,
+                sessionId = sessionId,
+                reasoningEffort = reasoningEffort
+            ).collect { token ->
+                accumulated.append(token)
+                collector.emit(
+                    ChatStreamEvent.Chunk(
+                        accumulatedText = accumulated.toString(),
+                        modelLabel = label
+                    )
                 )
-                if (direct.isSuccess) {
-                    val resp = direct.getOrThrow()
-                    collector.emit(ChatStreamEvent.Chunk(accumulatedText = resp.reply, modelLabel = resp.modelUsed))
-                    collector.emit(ChatStreamEvent.Completed(finalText = resp.reply, modelLabel = resp.modelUsed))
-                    true
-                } else {
-                    false
-                }
-            } else {
-                true
             }
-        } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            Log.w(TAG, "Companion backend unavailable, falling back to core Gemini models", e)
-            false
+            val finalText = accumulated.toString().trim()
+            if (finalText.isBlank()) {
+                throw IllegalStateException("The companion server returned an empty response.")
+            }
+            collector.emit(ChatStreamEvent.Completed(finalText = finalText, modelLabel = label))
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (failure: Exception) {
+            Log.w(TAG, "Companion provider request failed (${failure.javaClass.simpleName}).")
+            throw IllegalStateException(
+                "Companion AI is unavailable. Check the HTTPS backend URL, server provider key, and Firebase App Check configuration.",
+                failure
+            )
         }
     }
 }

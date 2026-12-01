@@ -198,6 +198,9 @@ class UnifiedUiArtifactsTest {
 
         composeRule.onNodeWithTag("accent_swatch_emerald").performScrollTo().assertIsDisplayed().performClick()
         assertEquals(0xFF2ED573L, selectedAccent)
+
+        composeRule.onNodeWithTag("accent_swatch_astra").performScrollTo().assertIsDisplayed().performClick()
+        assertEquals(0xFF8B5CF6L, selectedAccent)
     }
 
     @Test
@@ -232,5 +235,128 @@ class UnifiedUiArtifactsTest {
 
         composeRule.onNodeWithTag("tool_sheet_code").assertIsDisplayed().performClick()
         assertEquals("code", navigatedTool)
+    }
+
+    @Test
+    fun toolsHubSheet_triggersAllSixToolsAndWebToggle() {
+        val navigatedTools = mutableListOf<String>()
+        var webToggled = false
+        var dismissed = false
+
+        composeRule.setContent {
+            ZaytharTheme {
+                ToolsHubSheet(
+                    webConnectEnabled = true,
+                    onToggleWebConnect = { webToggled = true },
+                    onNavigate = { navigatedTools += it },
+                    onDismiss = { dismissed = true }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // 1. Web grounding toggle
+        composeRule.onNodeWithTag("tool_sheet_web_toggle").assertIsDisplayed().performClick()
+        assertTrue(webToggled)
+
+        // 2. Studio tool
+        composeRule.onNodeWithTag("tool_sheet_studio").assertIsDisplayed().performClick()
+        assertTrue("studio" in navigatedTools)
+
+        // 3. Code tool
+        composeRule.onNodeWithTag("tool_sheet_code").assertIsDisplayed().performClick()
+        assertTrue("code" in navigatedTools)
+
+        // 4. Vision tool
+        composeRule.onNodeWithTag("tool_sheet_vision").assertIsDisplayed().performClick()
+        assertTrue("camera_eyes" in navigatedTools)
+
+        // 5. Brain tool
+        composeRule.onNodeWithTag("tool_sheet_brain").assertIsDisplayed().performClick()
+        assertTrue("brain" in navigatedTools)
+
+        // 6. Plugins tool
+        composeRule.onNodeWithTag("tool_sheet_plugins").assertIsDisplayed().performClick()
+        assertTrue("plugins" in navigatedTools)
+
+        // 7. Prompts tool
+        composeRule.onNodeWithTag("tool_sheet_prompts").assertIsDisplayed().performClick()
+        assertTrue("prompts" in navigatedTools)
+    }
+
+    @Test
+    fun modelSelectorSheet_selectsProviderRouteAndOpensModelMatrix() {
+        var chosenRoute: ProviderRoute? = null
+        var modelMatrixOpened = false
+
+        composeRule.setContent {
+            ZaytharTheme {
+                ModelSelectorSheet(
+                    currentRoute = ProviderRoute.AUTO,
+                    onSelectRoute = { chosenRoute = it },
+                    onOpenModelMatrix = { modelMatrixOpened = true },
+                    onDismiss = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        // 1. Verify key routes exist in semantics tree and trigger selection
+        composeRule.onNodeWithTag("sheet_model_${ProviderRoute.AUTO.id}").assertExists().performClick()
+        assertEquals(ProviderRoute.AUTO, chosenRoute)
+
+        composeRule.onNodeWithTag("sheet_model_${ProviderRoute.FLASH.id}").assertExists().performClick()
+        assertEquals(ProviderRoute.FLASH, chosenRoute)
+
+        composeRule.onNodeWithTag("sheet_model_${ProviderRoute.ARGON.id}").assertExists().performClick()
+        assertEquals(ProviderRoute.ARGON, chosenRoute)
+
+        // 2. Compare models button triggers open matrix
+        composeRule.onNodeWithTag("compare_models_sheet_button").assertExists().performClick()
+        assertTrue(modelMatrixOpened)
+    }
+
+    @Test
+    fun cyberTopBar_triggersAllActionsAndToggles() {
+        var menuClicked = false
+        var motionToggled = false
+        var themeToggled = false
+        var searchOpened = false
+        var toolsOpened = false
+
+        composeRule.setContent {
+            ZaytharTheme {
+                com.example.ui.components.CyberTopBar(
+                    titlePrefix = "TEST",
+                    titleAccent = "COMMAND",
+                    clockText = "12:00:00 UTC",
+                    motionEnabled = true,
+                    firebaseReady = true,
+                    showMenuButton = true,
+                    onMenuClick = { menuClicked = true },
+                    onToggleMotion = { motionToggled = true },
+                    onToggleTheme = { themeToggled = true },
+                    themeMode = ThemeMode.DARK,
+                    onOpenSearch = { searchOpened = true },
+                    onOpenTools = { toolsOpened = true }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("nav_menu_button").assertIsDisplayed().performClick()
+        assertTrue(menuClicked)
+
+        composeRule.onNodeWithTag("topbar_search_button").assertIsDisplayed().performClick()
+        assertTrue(searchOpened)
+
+        composeRule.onNodeWithTag("topbar_tools_button").assertIsDisplayed().performClick()
+        assertTrue(toolsOpened)
+
+        composeRule.onNodeWithTag("motion_toggle_button").assertIsDisplayed().performClick()
+        assertTrue(motionToggled)
+
+        composeRule.onNodeWithTag("theme_toggle_button").assertIsDisplayed().performClick()
+        assertTrue(themeToggled)
     }
 }

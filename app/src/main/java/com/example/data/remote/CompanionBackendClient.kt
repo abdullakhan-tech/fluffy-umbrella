@@ -1,6 +1,10 @@
 package com.example.data.remote
 
-import android.util.Log
+import android.net.Uri
+import com.example.BuildConfig
+import com.google.firebase.appcheck.FirebaseAppCheck
+import com.google.firebase.auth.FirebaseAuth
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -16,7 +20,7 @@ import java.net.URL
 
 private const val TAG = "CompanionBackendClient"
 private const val CONNECT_TIMEOUT_MS = 6000
-private const val READ_TIMEOUT_MS = 30000
+private const val READ_TIMEOUT_MS = 180000
 
 data class CompanionHealth(
     val status: String,
@@ -56,8 +60,34 @@ class CompanionBackendClient(
     private val defaultBaseUrl: String = "http://10.0.2.2:8000"
 ) {
 
-    private fun normalizeUrl(baseUrl: String): String =
-        baseUrl.trim().trimEnd('/')
+    internal fun normalizeUrl(baseUrl: String): String {
+        val normalized = baseUrl.trim().trimEnd('/')
+        val uri = Uri.parse(normalized)
+        val scheme = uri.scheme?.lowercase()
+        val host = uri.host?.lowercase()
+        val localDevelopmentHosts = setOf("localhost", "127.0.0.1", "::1", "10.0.2.2")
+        require(!host.isNullOrBlank()) { "A backend host is required." }
+        val secure = scheme == "https"
+        val permittedDebugLoopback = BuildConfig.DEBUG && scheme == "http" && host in localDevelopmentHosts
+        require(secure || permittedDebugLoopback) {
+            "The companion backend must use HTTPS. HTTP is allowed only for debug loopback development."
+        }
+        require(uri.userInfo.isNullOrBlank()) {
+            "Backend URLs must not embed usernames or passwords."
+        }
+        return normalized
+    }
+
+    private suspend fun applyFirebaseAuthHeaders(connection: HttpURLConnection) {
+        val user = FirebaseAuth.getInstance().currentUser
+            ?: error("Sign in to Zaythar AI before using the companion backend.")
+        val idToken = user.getIdToken(false).await().token
+            ?: error("Firebase authentication token is unavailable.")
+        val appCheckToken = FirebaseAppCheck.getInstance().getAppCheckToken(false).await().token
+            ?: error("Firebase App Check attestation is unavailable.")
+        connection.setRequestProperty("Authorization", "Bearer $idToken")
+        connection.setRequestProperty("X-Firebase-AppCheck", appCheckToken)
+    }
 
     suspend fun checkHealth(baseUrl: String = defaultBaseUrl): Result<CompanionHealth> =
         withContext(Dispatchers.IO) {
@@ -125,7 +155,8 @@ class CompanionBackendClient(
         temperature: Float = 0.7f,
         sessionId: String? = null,
         persona: String? = null,
-        honorific: String? = null
+        honorific: String? = null,
+        reasoningEffort: String = "high"
     ): Result<CompanionChatResponse> = withContext(Dispatchers.IO) {
         runCatching {
             val targetUrl = "${normalizeUrl(baseUrl)}/api/v1/chat"
@@ -137,6 +168,8 @@ class CompanionBackendClient(
                 setRequestProperty("Content-Type", "application/json")
                 setRequestProperty("Accept", "application/json")
             }
+
+            applyFirebaseAuthHeaders(conn)
 
             val payload = JSONObject().apply {
                 val msgArray = JSONArray()
@@ -153,21 +186,21 @@ class CompanionBackendClient(
                 if (!sessionId.isNullOrBlank()) put("session_id", sessionId)
                 if (!persona.isNullOrBlank()) put("persona", persona)
                 if (!honorific.isNullOrBlank()) put("honorific", honorific)
+                put("reasoning_effort", reasoningEffort)
             }
 
             try {
                 OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(payload.toString()) }
                 val code = conn.responseCode
                 if (code != HttpURLConnection.HTTP_OK) {
-                    val err = conn.errorStream?.bufferedReader()?.use { it.readText() } ?: "HTTP $code"
-                    error("Chat failed: $err")
+                    error("Chat failed with HTTP $code")
                 }
                 val body = conn.inputStream.bufferedReader().use { it.readText() }
                 val json = JSONObject(body)
                 CompanionChatResponse(
                     reply = json.optString("reply", ""),
                     modelUsed = json.optString("model_used", "companion-local"),
-                    provider = json.optString("provider", provider),
+                    provider = json.optString("provider_used", json.optString("provider", provider)),
                     executionTimeMs = json.optDouble("execution_time_ms", 0.0),
                     sessionId = json.optString("session_id").takeIf { it.isNotBlank() }
                 )
@@ -184,7 +217,9 @@ class CompanionBackendClient(
         model: String? = null,
         temperature: Float = 0.7f,
         persona: String? = null,
-        honorific: String? = null
+        honorific: String? = null,
+        sessionId: String? = null,
+        reasoningEffort: String = "high"
     ): Flow<String> = flow {
         val targetUrl = "${normalizeUrl(baseUrl)}/api/v1/chat/stream"
         val conn = (URL(targetUrl).openConnection() as HttpURLConnection).apply {
@@ -195,6 +230,8 @@ class CompanionBackendClient(
             setRequestProperty("Content-Type", "application/json")
             setRequestProperty("Accept", "text/event-stream")
         }
+
+        applyFirebaseAuthHeaders(conn)
 
         val payload = JSONObject().apply {
             val msgArray = JSONArray()
@@ -210,14 +247,15 @@ class CompanionBackendClient(
             put("temperature", temperature.toDouble())
             if (!persona.isNullOrBlank()) put("persona", persona)
             if (!honorific.isNullOrBlank()) put("honorific", honorific)
+            if (!sessionId.isNullOrBlank()) put("session_id", sessionId)
+            put("reasoning_effort", reasoningEffort)
         }
 
         try {
             OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(payload.toString()) }
             val code = conn.responseCode
             if (code != HttpURLConnection.HTTP_OK) {
-                val err = conn.errorStream?.bufferedReader()?.use { it.readText() } ?: "HTTP $code"
-                throw IllegalStateException("Stream request failed with HTTP $code: $err")
+                throw IllegalStateException("Stream request failed with HTTP $code")
             }
 
             val reader = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8))
@@ -229,7 +267,7 @@ class CompanionBackendClient(
                     if (rawData.isNotEmpty()) {
                         val token = runCatching {
                             val json = JSONObject(rawData)
-                            json.optString("token", "")
+                            json.optString("chunk", json.optString("token", ""))
                         }.getOrDefault(rawData)
                         if (token.isNotEmpty()) {
                             emit(token)
@@ -259,6 +297,8 @@ class CompanionBackendClient(
                 setRequestProperty("Accept", "application/json")
             }
 
+            applyFirebaseAuthHeaders(conn)
+
             val payload = JSONObject().apply {
                 put("task", task)
                 if (!context.isNullOrBlank()) put("context", context)
@@ -269,8 +309,7 @@ class CompanionBackendClient(
                 OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(payload.toString()) }
                 val code = conn.responseCode
                 if (code != HttpURLConnection.HTTP_OK) {
-                    val err = conn.errorStream?.bufferedReader()?.use { it.readText() } ?: "HTTP $code"
-                    error("Agent task failed: $err")
+                    error("Agent task failed with HTTP $code")
                 }
                 val body = conn.inputStream.bufferedReader().use { it.readText() }
                 val json = JSONObject(body)
