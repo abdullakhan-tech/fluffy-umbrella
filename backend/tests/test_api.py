@@ -222,9 +222,24 @@ def test_same_client_chosen_session_id_is_isolated_between_users(client):
     assert bob_delete.status_code == 200
     assert bob_delete.json()["deleted"] is False
 
+    # The same client-selected session ID must create a separate Bob namespace,
+    # not reopen Alice's conversation or mix either user's prompt history.
+    bob_created = client.post(
+        f"/api/v1/sessions/{session_id}/chat",
+        headers=bob,
+        json={"message": "Bob synthetic private message"},
+    )
+    assert bob_created.status_code == 200
+
+    bob_history = client.get(f"/api/v1/sessions/{session_id}", headers=bob)
+    assert bob_history.status_code == 200
+    assert any("Bob synthetic private message" in item["content"] for item in bob_history.json())
+    assert all("Alice synthetic private message" not in item["content"] for item in bob_history.json())
+
     alice_read = client.get(f"/api/v1/sessions/{session_id}", headers=alice)
     assert alice_read.status_code == 200
     assert any("Alice synthetic private message" in item["content"] for item in alice_read.json())
+    assert all("Bob synthetic private message" not in item["content"] for item in alice_read.json())
 
 
 def test_unknown_session_is_not_disclosed(client):
