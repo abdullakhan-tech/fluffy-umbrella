@@ -3,6 +3,9 @@ name: Attach APK to release
 on:
   release:
     types: [published]
+  pull_request:
+    paths:
+      - ".github/workflows/release-apk.yml"
   workflow_dispatch:
     inputs:
       tag:
@@ -21,12 +24,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
-      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      TAG: ${{ github.event.release.tag_name || inputs.tag || github.event.pull_request.head.sha }}
     steps:
       - name: Check out the requested release tag
         uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.release.tag_name || inputs.tag }}
+          ref: ${{ github.event.release.tag_name || inputs.tag || github.event.pull_request.head.sha }}
           persist-credentials: false
 
       - name: Set up Java 21
@@ -90,6 +93,7 @@ jobs:
           retention-days: 3
 
   publish:
+    if: github.event_name != 'pull_request'
     name: Attach artifact to the existing GitHub release
     needs: build
     runs-on: ubuntu-latest
@@ -97,7 +101,7 @@ jobs:
     permissions:
       contents: write
     env:
-      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      TAG: ${{ github.event.release.tag_name || inputs.tag || github.event.pull_request.head.sha }}
     steps:
       - name: Download APK artifact
         uses: actions/download-artifact@v4
