@@ -1,4 +1,5 @@
 // Firecrawl Web Crawler and Scraper Integration for Zaythar Office
+import { assertPublicHttpUrl } from './url-policy.js';
 const { FIRECRAWL_API_KEY, FIRECRAWL_API_URL = 'https://api.firecrawl.dev/v1' } = process.env;
 
 export const firecrawlReady = () => !!FIRECRAWL_API_KEY;
@@ -29,6 +30,7 @@ export async function firecrawlSearch(query, limit = 5) {
 
 export async function firecrawlScrape(url) {
   if (!FIRECRAWL_API_KEY) return null;
+  url = await assertPublicHttpUrl(url);
   const res = await fetch(`${FIRECRAWL_API_URL.replace(/\/$/, '')}/scrape`, {
     method: 'POST',
     signal: AbortSignal.timeout(20000),
@@ -48,6 +50,7 @@ export async function firecrawlScrape(url) {
 
 export async function firecrawlCrawl(url, limit = 5) {
   if (!FIRECRAWL_API_KEY) return null;
+  url = await assertPublicHttpUrl(url);
   const res = await fetch(`${FIRECRAWL_API_URL.replace(/\/$/, '')}/crawl`, {
     method: 'POST',
     signal: AbortSignal.timeout(25000),
