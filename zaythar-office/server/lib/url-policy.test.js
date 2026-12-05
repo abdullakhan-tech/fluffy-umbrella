@@ -29,3 +29,22 @@ test('rejects unsupported schemes, embedded credentials and IPv6', async () => {
     await assert.rejects(assertPublicHttpUrl(url));
   }
 });
+
+test('rejects alternate numeric loopback URL forms after URL canonicalization', async () => {
+  for (const url of ['http://127.1', 'http://2130706433', 'http://0x7f000001']) {
+    await assert.rejects(assertPublicHttpUrl(url), /public IPv4/);
+  }
+});
+
+test('fails closed when DNS returns no addresses or lookup fails', async () => {
+  await assert.rejects(
+    assertPublicHttpUrl('https://empty.example', async () => []),
+    /public IPv4/
+  );
+  await assert.rejects(
+    assertPublicHttpUrl('https://missing.example', async () => {
+      throw new Error('DNS lookup failed');
+    }),
+    /DNS lookup failed/
+  );
+});
