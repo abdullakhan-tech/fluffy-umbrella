@@ -14,6 +14,31 @@ if (!googleServicesJson.exists() && googleServicesExample.exists()) {
     googleServicesExample.copyTo(googleServicesJson, overwrite = false)
 }
 
+// Release signing is supplied only through environment variables. Never store upload
+// keystores or passwords in the repository, Gradle files, or generated resources.
+val uploadKeystorePath = providers.environmentVariable("ANDROID_UPLOAD_KEYSTORE_PATH").orNull
+val uploadKeystorePassword = providers.environmentVariable("ANDROID_UPLOAD_KEYSTORE_PASSWORD").orNull
+val uploadKeyAlias = providers.environmentVariable("ANDROID_UPLOAD_KEY_ALIAS").orNull
+val uploadKeyPassword = providers.environmentVariable("ANDROID_UPLOAD_KEY_PASSWORD").orNull
+val uploadSigningInputs = listOf(
+    uploadKeystorePath,
+    uploadKeystorePassword,
+    uploadKeyAlias,
+    uploadKeyPassword
+)
+val hasAnyUploadSigningInput = uploadSigningInputs.any { !it.isNullOrBlank() }
+val hasCompleteUploadSigningInputs = uploadSigningInputs.all { !it.isNullOrBlank() }
+
+if (hasAnyUploadSigningInput && !hasCompleteUploadSigningInputs) {
+    throw GradleException(
+        "Release signing is partially configured. Set all ANDROID_UPLOAD_* variables or none of them."
+    )
+}
+
+val uploadKeystoreFile = uploadKeystorePath
+    ?.takeIf { it.isNotBlank() }
+    ?.let { file(it) }
+
 android {
     namespace = "com.example"
     compileSdk {
@@ -30,8 +55,22 @@ android {
         versionName = "2.0.0"
     }
 
+    signingConfigs {
+        if (hasCompleteUploadSigningInputs) {
+            create("playRelease") {
+                storeFile = uploadKeystoreFile
+                storePassword = uploadKeystorePassword
+                keyAlias = uploadKeyAlias
+                keyPassword = uploadKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
+            if (hasCompleteUploadSigningInputs) {
+                signingConfig = signingConfigs.getByName("playRelease")
+            }
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -53,6 +92,25 @@ android {
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
+        }
+    }
+}
+
+tasks.register("verifyPlayReleaseSigning") {
+    group = "verification"
+    description = "Fails unless a complete, readable Android upload keystore is configured."
+
+    doLast {
+        if (!hasCompleteUploadSigningInputs) {
+            throw GradleException(
+                "Play release signing is not configured. Supply ANDROID_UPLOAD_KEYSTORE_PATH, " +
+                    "ANDROID_UPLOAD_KEYSTORE_PASSWORD, ANDROID_UPLOAD_KEY_ALIAS, and " +
+                    "ANDROID_UPLOAD_KEY_PASSWORD through a protected environment."
+            )
+        }
+        val configuredKeystore = uploadKeystoreFile
+        if (configuredKeystore == null || !configuredKeystore.isFile || configuredKeystore.length() == 0L) {
+            throw GradleException("ANDROID_UPLOAD_KEYSTORE_PATH does not point to a readable keystore file.")
         }
     }
 }
