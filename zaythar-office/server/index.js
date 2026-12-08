@@ -14,6 +14,7 @@ import { llmReady } from './lib/llm.js';
 import { agentStore } from './lib/store.js';
 import { firecrawlReady, firecrawlSearch, firecrawlScrape, firecrawlCrawl } from './lib/firecrawl.js';
 import { firebaseReady } from './lib/firebase.js';
+import { readJsonBody } from './lib/request-body.js';
 import { ROSTER, runJob, chat } from './agents.js';
 
 const { PORT = 8787, OFFICE_KEY, ALLOW_ORIGIN = '*' } = process.env;
@@ -126,7 +127,7 @@ http.createServer(async (req, res) => {
     if (hits.get(ip) > 60) return send(429, { error: 'rate limit' });
     if (!keyOk(req.headers['x-office-key'])) return send(401, { error: 'bad key' });
     const u = new URL(req.url, 'http://x');
-    const body = async () => { let d = ''; for await (const c of req) { d += c; if (d.length > 10000) throw Error('too big'); } return d ? JSON.parse(d) : {}; };
+    const body = async () => readJsonBody(req, 10_000);
 
     if (u.pathname === '/api/health') return send(200, {
       ok: true,
@@ -234,5 +235,9 @@ http.createServer(async (req, res) => {
       return send(200, { sent });
     }
     send(404, { error: 'not found' });
-  } catch (e) { send(500, { error: String(e.message || e).slice(0, 200) }); }
+  } catch (e) {
+    const status = Number.isInteger(e.statusCode) ? e.statusCode : 500;
+    const message = status === 413 ? 'request body too large' : status === 400 ? 'invalid JSON body' : 'internal server error';
+    send(status, { error: message });
+  }
 }).listen(PORT, () => console.log('Zaythar Office server on :' + PORT));
