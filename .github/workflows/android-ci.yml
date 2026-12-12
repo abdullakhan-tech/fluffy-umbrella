@@ -124,7 +124,7 @@ jobs:
           firebase emulators:exec             --config firebase-ci.json             --project demo-no-project             --only auth,firestore             "NODE_PATH=${NODE_GLOBAL_ROOT} GCP_PROJECT=demo-no-project FIRESTORE_EMULATOR_HOST=127.0.0.1:8085 node --test firestore.test.js && FIRESTORE_EMULATOR_HOST=127.0.0.1:8085 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 gradle :app:testDebugUnitTest --no-daemon"
 
       - name: Run Android Lint and assemble Debug & Release APKs
-        run: gradle :app:lintDebug :app:assembleDebug :app:assembleRelease --no-daemon
+        run: gradle :app:lintDebug :app:assembleDebug :app:assembleRelease --no-daemon --stacktrace
 
       - name: Remove temporary Firebase CI config
         if: always()
