@@ -53,3 +53,27 @@ def test_per_user_session_eviction_does_not_evict_another_users_session():
         assert await manager.get_history("bob", "bob-kept") == []
 
     asyncio.run(scenario())
+
+
+def test_concurrent_same_session_id_keeps_owner_histories_separate():
+    manager = SessionManager()
+
+    async def scenario():
+        await asyncio.gather(*[
+            manager.add_message(
+                owner,
+                "shared-client-session",
+                message(f"{owner}-{index}"),
+            )
+            for index in range(25)
+            for owner in ("alice", "bob")
+        ])
+
+        alice_history = await manager.get_history("alice", "shared-client-session")
+        bob_history = await manager.get_history("bob", "shared-client-session")
+        assert len(alice_history) == 25
+        assert len(bob_history) == 25
+        assert all(item.content.startswith("alice-") for item in alice_history)
+        assert all(item.content.startswith("bob-") for item in bob_history)
+
+    asyncio.run(scenario())
