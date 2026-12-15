@@ -33,23 +33,28 @@ class SessionManager:
             raise ValueError("Invalid session identifier.")
         return owner_id, session_id
 
+    def _ensure_session_locked(self, key: SessionKey) -> None:
+        """Create/touch a session while the caller holds _lock."""
+        now = datetime.now(timezone.utc)
+        if key not in self._sessions:
+            owner_id = key[0]
+            owned = [candidate for candidate in self._sessions if candidate[0] == owner_id]
+            if len(owned) >= self.MAX_SESSIONS_PER_USER:
+                oldest_owned = min(owned, key=lambda candidate: self._last_active[candidate])
+                self._remove(oldest_owned)
+            if len(self._sessions) >= self.MAX_SESSIONS:
+                oldest = min(self._last_active, key=self._last_active.get)
+                self._remove(oldest)
+            self._sessions[key] = []
+            self._created_at[key] = now
+        self._last_active[key] = now
+
     async def get_or_create_session(self, owner_id: str, session_id: Optional[str] = None) -> str:
         """Creates a random session ID or opens one inside the verified owner's namespace."""
         sid = session_id.strip() if session_id and session_id.strip() else uuid.uuid4().hex
         key = self._key(owner_id, sid)
         async with self._lock:
-            now = datetime.now(timezone.utc)
-            if key not in self._sessions:
-                owned = [candidate for candidate in self._sessions if candidate[0] == owner_id]
-                if len(owned) >= self.MAX_SESSIONS_PER_USER:
-                    oldest_owned = min(owned, key=lambda candidate: self._last_active[candidate])
-                    self._remove(oldest_owned)
-                if len(self._sessions) >= self.MAX_SESSIONS:
-                    oldest = min(self._last_active, key=self._last_active.get)
-                    self._remove(oldest)
-                self._sessions[key] = []
-                self._created_at[key] = now
-            self._last_active[key] = now
+            self._ensure_session_locked(key)
             return sid
 
     def _remove(self, key: SessionKey) -> None:
@@ -58,11 +63,13 @@ class SessionManager:
         self._last_active.pop(key, None)
 
     async def add_message(self, owner_id: str, session_id: str, message: ChatMessage) -> None:
-        await self.get_or_create_session(owner_id, session_id)
         key = self._key(owner_id, session_id)
         async with self._lock:
+            # Creation/touch and append are one critical section. Calling the
+            # public async creator here would release the lock between them,
+            # allowing capacity eviction to remove this key before append.
+            self._ensure_session_locked(key)
             self._sessions[key].append(message)
-            self._last_active[key] = datetime.now(timezone.utc)
             if len(self._sessions[key]) > self.MAX_MESSAGES_PER_SESSION:
                 self._sessions[key] = self._sessions[key][-self.MAX_MESSAGES_PER_SESSION :]
 
